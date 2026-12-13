@@ -56,7 +56,7 @@ class SlidingWindowRateLimiter:
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Enforces sliding-window throttling with standard rate-limit headers and 429 responses."""
 
-    EXEMPT_PATHS = frozenset({"/health", "/docs", "/openapi.json", "/redoc"})
+    EXEMPT_PATHS = frozenset({"/health", "/metrics", "/docs", "/openapi.json", "/redoc"})
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         container = getattr(request.app.state, "container", None)

@@ -75,6 +75,65 @@ def list_plugins(
 
 
 @router.get(
+    "/metrics-summary",
+    status_code=status.HTTP_200_OK,
+    summary="Tenant-scoped observability and RAG telemetry summary (Admin only)",
+    description=(
+        "Returns live Prometheus counters/ratios, circuit breaker states, guardrail counts, "
+        "and recent tenant-scoped `query_metrics` records for observability dashboards."
+    ),
+)
+def metrics_summary(
+    limit: int = Query(default=50, ge=1, le=200),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    _admin: User = Depends(require_roles(UserRole.ADMIN)),
+    container=Depends(get_container),
+):
+    llm = container.plugins.get("llm_provider")
+    circuits = llm.get_circuit_snapshots() if hasattr(llm, "get_circuit_snapshots") else {}
+    live_snapshot = container.metrics.snapshot_json(circuit_snapshots=circuits)
+    recent_queries = container.metric_repo.list_by_tenant(tenant_ctx.tenant_id, limit=limit)
+
+    n = len(recent_queries)
+    avg_query_latency = round(sum(m.latency_ms for m in recent_queries) / n, 2) if n else 0.0
+    tenant_cache_hits = sum(1 for m in recent_queries if m.cache_hit)
+    tenant_hit_ratio = round(tenant_cache_hits / n, 4) if n else 0.0
+    grounding_vals = [m.grounding_score for m in recent_queries if m.grounding_score is not None]
+    avg_grounding = round(sum(grounding_vals) / len(grounding_vals), 4) if grounding_vals else 0.0
+
+    return {
+        "tenant_id": tenant_ctx.tenant_id,
+        "live_metrics": live_snapshot,
+        "tenant_query_summary": {
+            "total_queries": n,
+            "avg_latency_ms": avg_query_latency,
+            "cache_hit_ratio": tenant_hit_ratio,
+            "avg_grounding_score": avg_grounding,
+            "total_prompt_tokens": sum(m.prompt_tokens for m in recent_queries),
+            "total_completion_tokens": sum(m.completion_tokens for m in recent_queries),
+            "total_estimated_cost_usd": round(sum(m.estimated_cost_usd for m in recent_queries), 6),
+        },
+        "recent_queries": [
+            {
+                "id": m.id,
+                "source_id": m.source_id,
+                "intent": m.intent,
+                "strategy": m.strategy,
+                "provider": m.provider,
+                "cache_hit": m.cache_hit,
+                "grounding_score": m.grounding_score,
+                "prompt_tokens": m.prompt_tokens,
+                "completion_tokens": m.completion_tokens,
+                "estimated_cost_usd": m.estimated_cost_usd,
+                "latency_ms": m.latency_ms,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in recent_queries
+        ],
+    }
+
+
+@router.get(
     "/developer-check",
     status_code=status.HTTP_200_OK,
     summary="Verify developer-or-admin RBAC clearance",

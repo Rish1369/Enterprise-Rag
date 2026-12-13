@@ -94,6 +94,18 @@ class Settings(BaseSettings):
     ltm_max_items: int = Field(default=8, ge=1, le=50)
     default_top_k: int = Field(default=5, ge=1, le=30)
 
+    # Phase 4: Resilient LLM Gateway, Guardrails & Observability
+    llm_fallback_chain: str = "groq,openai,anthropic,huggingface,ollama,local_synthesizer"
+    llm_circuit_failure_threshold: int = Field(default=3, ge=1, le=20)
+    llm_circuit_cooldown_seconds: int = Field(default=60, ge=1, le=3600)
+    llm_max_retries: int = Field(default=2, ge=0, le=10)
+    llm_retry_base_delay_seconds: float = Field(default=0.5, ge=0.0, le=30.0)
+    guardrails_enabled: bool = True
+    guardrail_block_injections: bool = True
+    guardrail_redact_pii: bool = True
+    guardrail_redact_secrets: bool = True
+    metrics_enabled: bool = True
+
     @field_validator("log_level")
     @classmethod
     def _normalize_log_level(cls, value: str) -> str:
@@ -106,6 +118,10 @@ class Settings(BaseSettings):
     @property
     def allowed_git_host_list(self) -> List[str]:
         return [h.strip().lower() for h in self.allowed_git_hosts.split(",") if h.strip()]
+
+    @property
+    def llm_fallback_list(self) -> List[str]:
+        return [p.strip().lower() for p in self.llm_fallback_chain.split(",") if p.strip()]
 
     @property
     def storage_path(self) -> Path:

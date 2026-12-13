@@ -37,8 +37,17 @@ class CorrelationIdMiddleware(BaseHTTPMiddleware):
         start = time.perf_counter()
         try:
             response = await call_next(request)
-            elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
+            elapsed_seconds = time.perf_counter() - start
+            elapsed_ms = round(elapsed_seconds * 1000.0, 2)
             response.headers[CORRELATION_HEADER] = cid
+            container = getattr(request.app.state, "container", None)
+            if container is not None and getattr(container, "metrics", None) is not None:
+                container.metrics.record_http_request(
+                    request.method,
+                    request.url.path,
+                    response.status_code,
+                    elapsed_seconds,
+                )
             logger.info(
                 "http_request_completed",
                 extra={

@@ -1,12 +1,10 @@
 """
 RAGOrchestrator: 3-stage Agentic RAG pipeline with semantic caching, two-tier memory (STM + LTM),
-adaptive token budgeting, context assembly, query telemetry, and typed SSE event streaming.
+adaptive token budgeting, context assembly, input/output/citation guardrails, cost & Prometheus
+telemetry, and typed SSE event streaming.
 
 Ordered event stream:
-    intent -> plan -> retrieval -> cache -> token* -> citations -> done
-
-Extension points for Phase 4 guardrails:
-    `pre_generation_hooks` and `post_generation_hooks` (empty lists by default).
+    intent -> plan -> retrieval -> cache -> guardrail -> token* -> citations -> done
 """
 
 from __future__ import annotations
@@ -16,9 +14,14 @@ from typing import Any, Callable, Dict, Generator, List, Optional
 
 from app.config import Settings
 from app.db.repositories import DataSourceRepository, QueryMetricRepository
+from app.monitoring.metrics import MetricsRegistry
 from app.plugins.registry import PluginRegistry
+from app.services.audit_service import AuditService
 from app.services.context.context_assembler import ContextAssembler
 from app.services.context.token_budget import TokenBudgetManager
+from app.services.guardrails.citation_verifier import CitationVerifier
+from app.services.guardrails.injection_detector import InjectionDetector
+from app.services.guardrails.pii_secret_redactor import PIISecretRedactor
 from app.services.memory.ltm_service import LTMService
 from app.services.memory.stm_service import STMService
 from app.services.rag_agent.intent_classifier import IntentClassifier
@@ -38,7 +41,7 @@ SYSTEM_PROMPT = (
 
 
 class RAGOrchestrator:
-    """Orchestrates intent routing, retrieval, caching, context assembly, memory, and streaming."""
+    """Orchestrates intent routing, retrieval, caching, guardrails, context assembly, memory, and streaming."""
 
     def __init__(
         self,
@@ -56,6 +59,11 @@ class RAGOrchestrator:
         context_assembler: ContextAssembler,
         stm_service: STMService,
         ltm_service: LTMService,
+        injection_detector: Optional[InjectionDetector] = None,
+        pii_redactor: Optional[PIISecretRedactor] = None,
+        citation_verifier: Optional[CitationVerifier] = None,
+        audit_service: Optional[AuditService] = None,
+        metrics: Optional[MetricsRegistry] = None,
     ):
         self.settings = settings
         self.plugins = plugins
@@ -71,7 +79,20 @@ class RAGOrchestrator:
         self.stm = stm_service
         self.ltm = ltm_service
 
-        # Phase 4 guardrail extension hooks (kept empty by default in Phase 3)
+        self.injection_detector = injection_detector or InjectionDetector(
+            enabled=settings.guardrails_enabled,
+            block_on_detect=settings.guardrail_block_injections,
+        )
+        self.pii_redactor = pii_redactor or PIISecretRedactor(
+            enabled=settings.guardrails_enabled,
+            redact_secrets=settings.guardrail_redact_secrets,
+            redact_pii=settings.guardrail_redact_pii,
+        )
+        self.citation_verifier = citation_verifier or CitationVerifier()
+        self.audit = audit_service
+        self.metrics = metrics
+
+        # Extensible custom hooks
         self.pre_generation_hooks: List[Callable[[Dict[str, Any]], Dict[str, Any]]] = []
         self.post_generation_hooks: List[Callable[[Dict[str, Any]], Dict[str, Any]]] = []
 
@@ -85,8 +106,10 @@ class RAGOrchestrator:
         session_id: Optional[str] = None,
         top_k: Optional[int] = None,
         strategy_override: Optional[StrategyType] = None,
+        bypass_cache: bool = False,
+        persist_memory: bool = True,
     ) -> Generator[Dict[str, Any], None, None]:
-        """Yield typed SSE event dicts in strict order: intent -> plan -> retrieval -> cache -> token* -> citations -> done."""
+        """Yield typed SSE event dicts: intent -> plan -> retrieval -> cache -> guardrail -> token* -> citations -> done."""
         start_time = time.perf_counter()
         llm = self.plugins.get("llm_provider")
         provider_name = llm.get_active_provider()
@@ -111,12 +134,9 @@ class RAGOrchestrator:
                 rolling_summary = window.rolling_summary
                 recent_messages = window.recent_messages
                 formatted_turns = window.formatted_turns
-        else:
+        elif persist_memory:
             created = self.stm.create_session(tenant_id, user_id, source_id=source_id)
             active_session_id = created.id
-
-        # Extract LTM facts/preferences from the incoming turn immediately so they inform this turn too
-        self.ltm.extract_and_upsert(tenant_id, user_id, question, source_name=source_name)
 
         # Stage 1: Intent classification
         intent_res = self.intent_classifier.classify(tenant_id, source_id, question)
@@ -133,9 +153,111 @@ class RAGOrchestrator:
         )
         yield {"type": "plan", "data": plan.as_dict()}
 
-        # Check Semantic Cache (only when no explicit strategy_override forces fresh execution)
+        # Input Guardrail: Prompt Injection Detection (runs BEFORE cache & retrieval)
+        inj_res = self.injection_detector.scan(question)
+        if inj_res.is_injection:
+            action = "blocked" if inj_res.blocked else "flagged"
+            if self.metrics is not None:
+                self.metrics.record_guardrail_event("injection", action)
+            if self.audit is not None:
+                self.audit.record(
+                    "guardrail.injection_blocked" if inj_res.blocked else "guardrail.injection_flagged",
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    resource_type="query",
+                    resource_id=source_id,
+                    status=action,
+                    details={
+                        "risk_score": inj_res.risk_score,
+                        "matched_rules": inj_res.matched_rules,
+                        "question_preview": question[:200],
+                    },
+                )
+
+        if inj_res.blocked:
+            yield {
+                "type": "retrieval",
+                "data": {
+                    "vector_count": 0,
+                    "graph_count": 0,
+                    "fused_count": 0,
+                    "skipped_due_to_guardrail": True,
+                    "top_citations": [],
+                },
+            }
+            yield {"type": "cache", "data": {"hit": False}}
+            yield {
+                "type": "guardrail",
+                "data": {
+                    "stage": "input",
+                    "blocked": True,
+                    "input": inj_res.as_dict(),
+                },
+            }
+            yield {"type": "token", "data": {"token": inj_res.message}}
+            yield {
+                "type": "citations",
+                "data": {
+                    "citations": [],
+                    "grounding_score": 0.0,
+                    "citation_accuracy": 0.0,
+                    "verified_citations": [],
+                    "unverified_citations": [],
+                    "redaction_count": 0,
+                },
+            }
+
+            latency_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
+            self.metric_repo.create(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                source_id=source_id,
+                intent=plan.intent,
+                strategy=plan.strategy,
+                provider="guardrail",
+                cache_hit=False,
+                grounding_score=0.0,
+                prompt_tokens=0,
+                completion_tokens=0,
+                estimated_cost_usd=0.0,
+                latency_ms=latency_ms,
+            )
+            if self.metrics is not None:
+                self.metrics.record_rag_query(
+                    intent=plan.intent,
+                    strategy=plan.strategy,
+                    provider="guardrail",
+                    cache_hit=False,
+                )
+            yield {
+                "type": "done",
+                "data": {
+                    "status": "blocked",
+                    "blocked": True,
+                    "session_id": active_session_id,
+                    "latency_ms": latency_ms,
+                    "cache_hit": False,
+                    "strategy": plan.strategy,
+                    "intent": plan.intent,
+                    "provider": "guardrail",
+                    "grounding_score": 0.0,
+                    "citation_accuracy": 0.0,
+                    "redaction_count": 0,
+                    "estimated_cost_usd": 0.0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                },
+            }
+            return
+
+        # Extract LTM facts/preferences only for non-blocked inputs
+        if persist_memory:
+            self.ltm.extract_and_upsert(tenant_id, user_id, question, source_name=source_name)
+
+        # Check Semantic Cache (skipped when strategy_override or bypass_cache is set)
         cache_hit = None
-        if strategy_override is None:
+        if strategy_override is None and not bypass_cache:
             cache_hit = self.semantic_cache.lookup(tenant_id, source_id, plan.rewritten_query)
 
         if cache_hit is not None:
@@ -143,6 +265,8 @@ class RAGOrchestrator:
             cached_answer = str(cached_payload.get("answer") or "")
             cached_citations = list(cached_payload.get("citations") or [])
             cached_provider = str(cached_payload.get("provider") or provider_name)
+            cached_grounding = float(cached_payload.get("grounding_score", 1.0 if cached_citations else 0.0))
+            cached_cit_acc = float(cached_payload.get("citation_accuracy", 1.0 if cached_citations else 0.0))
 
             yield {
                 "type": "retrieval",
@@ -163,23 +287,42 @@ class RAGOrchestrator:
                     "hit_count": cache_hit["hit_count"],
                 },
             }
+            yield {
+                "type": "guardrail",
+                "data": {
+                    "stage": "input",
+                    "blocked": False,
+                    "input": inj_res.as_dict(),
+                },
+            }
 
             for tok in self._chunk_text_for_stream(cached_answer):
                 yield {"type": "token", "data": {"token": tok}}
 
-            yield {"type": "citations", "data": {"citations": cached_citations}}
+            yield {
+                "type": "citations",
+                "data": {
+                    "citations": cached_citations,
+                    "grounding_score": cached_grounding,
+                    "citation_accuracy": cached_cit_acc,
+                    "verified_citations": list(cached_payload.get("verified_citations") or []),
+                    "unverified_citations": [],
+                    "redaction_count": 0,
+                },
+            }
 
             latency_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
-            self.stm.record_turn(
-                tenant_id,
-                user_id,
-                active_session_id,
-                user_message=question,
-                assistant_message=cached_answer,
-                citations=cached_citations,
-                metadata={"cache_hit": True, "intent": plan.intent, "strategy": plan.strategy},
-                source_id=source_id,
-            )
+            if persist_memory and active_session_id:
+                self.stm.record_turn(
+                    tenant_id,
+                    user_id,
+                    active_session_id,
+                    user_message=question,
+                    assistant_message=cached_answer,
+                    citations=cached_citations,
+                    metadata={"cache_hit": True, "intent": plan.intent, "strategy": plan.strategy},
+                    source_id=source_id,
+                )
             self.metric_repo.create(
                 tenant_id=tenant_id,
                 user_id=user_id,
@@ -188,22 +331,34 @@ class RAGOrchestrator:
                 strategy=plan.strategy,
                 provider=cached_provider,
                 cache_hit=True,
-                grounding_score=1.0 if cached_citations else None,
+                grounding_score=cached_grounding,
                 prompt_tokens=0,
                 completion_tokens=0,
                 estimated_cost_usd=0.0,
                 latency_ms=latency_ms,
             )
+            if self.metrics is not None:
+                self.metrics.record_rag_query(
+                    intent=plan.intent,
+                    strategy=plan.strategy,
+                    provider=cached_provider,
+                    cache_hit=True,
+                )
             yield {
                 "type": "done",
                 "data": {
                     "status": "success",
+                    "blocked": False,
                     "session_id": active_session_id,
                     "latency_ms": latency_ms,
                     "cache_hit": True,
                     "strategy": plan.strategy,
                     "intent": plan.intent,
                     "provider": cached_provider,
+                    "grounding_score": cached_grounding,
+                    "citation_accuracy": cached_cit_acc,
+                    "redaction_count": 0,
+                    "estimated_cost_usd": 0.0,
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
                     "total_tokens": 0,
@@ -268,7 +423,7 @@ class RAGOrchestrator:
 
         fixed_usage = {
             "system": self.budget_manager.count_tokens(SYSTEM_PROMPT),
-            "guardrails": 0,
+            "guardrails": 64,
             "ltm": self.budget_manager.count_tokens(ltm_text),
             "stm_summary": self.budget_manager.count_tokens(rolling_summary),
             "stm_turns": self.budget_manager.count_tokens(formatted_turns),
@@ -291,6 +446,14 @@ class RAGOrchestrator:
             },
         }
         yield {"type": "cache", "data": {"hit": False}}
+        yield {
+            "type": "guardrail",
+            "data": {
+                "stage": "input",
+                "blocked": False,
+                "input": inj_res.as_dict(),
+            },
+        }
 
         user_prompt = self._build_user_prompt(
             question=question,
@@ -302,7 +465,7 @@ class RAGOrchestrator:
             assembled_context_text=assembled.text,
         )
 
-        # Pre-generation hooks (Phase 4 guardrails)
+        # Pre-generation hooks
         hook_ctx: Dict[str, Any] = {
             "tenant_id": tenant_id,
             "user_id": user_id,
@@ -315,100 +478,166 @@ class RAGOrchestrator:
         for hook in self.pre_generation_hooks:
             hook_ctx = hook(hook_ctx)
 
-        prompt_tokens = self.budget_manager.count_tokens(
-            hook_ctx["system_prompt"] + "\n" + hook_ctx["user_prompt"]
-        )
-
-        # Stream answer tokens
-        token_parts: List[str] = []
+        # Generate answer, apply PII/Secret Redaction BEFORE streaming tokens so zero secrets leak
         if hook_ctx.get("blocked"):
-            blocked_msg = str(hook_ctx.get("blocked_message") or "Request blocked by policy.")
-            token_parts.append(blocked_msg)
-            yield {"type": "token", "data": {"token": blocked_msg}}
+            raw_answer = str(hook_ctx.get("blocked_message") or "Request blocked by policy.")
         else:
-            for tok in llm.stream_complete(hook_ctx["system_prompt"], hook_ctx["user_prompt"]):
-                token_parts.append(tok)
-                yield {"type": "token", "data": {"token": tok}}
+            raw_answer = "".join(
+                llm.stream_complete(hook_ctx["system_prompt"], hook_ctx["user_prompt"])
+            ).strip()
 
-        answer = "".join(token_parts).strip()
+        # Resolve actual provider, tokens, and USD cost from ResilientLLMGateway if available
+        usage = llm.get_last_usage() if hasattr(llm, "get_last_usage") else None
+        actual_provider = usage.provider if usage is not None else provider_name
+        prompt_tokens = (
+            usage.prompt_tokens
+            if usage is not None
+            else self.budget_manager.count_tokens(hook_ctx["system_prompt"] + "\n" + hook_ctx["user_prompt"])
+        )
+        estimated_cost = usage.estimated_cost_usd if usage is not None else 0.0
 
-        # Post-generation hooks (Phase 4 redaction / citation verification)
+        # Output Guardrail: PII & Secret Redaction
+        redaction_res = self.pii_redactor.redact(raw_answer)
+        safe_answer = redaction_res.redacted_text
+        if redaction_res.was_redacted:
+            if self.metrics is not None:
+                self.metrics.record_guardrail_event("pii_secret", "redacted")
+            if self.audit is not None:
+                self.audit.record(
+                    "guardrail.pii_redacted",
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    resource_type="query",
+                    resource_id=source_id,
+                    status="redacted",
+                    details=redaction_res.as_dict(),
+                )
+
+        # Stream redacted tokens to client
+        for tok in self._chunk_text_for_stream(safe_answer):
+            yield {"type": "token", "data": {"token": tok}}
+
+        # Citation Verification & Groundedness Scoring
+        cit_check = self.citation_verifier.verify(safe_answer, assembled.citations)
+        if self.metrics is not None:
+            cit_action = "verified" if not cit_check.unverified_citations else "unverified_found"
+            self.metrics.record_guardrail_event("citation", cit_action)
+
+        # Post-generation hooks
         post_ctx: Dict[str, Any] = {
             "tenant_id": tenant_id,
             "user_id": user_id,
             "source_id": source_id,
-            "answer": answer,
+            "answer": safe_answer,
             "citations": assembled.citations,
             "blocked": bool(hook_ctx.get("blocked")),
-            "grounded": bool(assembled.citations) and bool(answer),
+            "grounded": bool(assembled.citations)
+            and bool(safe_answer)
+            and not cit_check.unverified_citations,
+            "grounding_score": cit_check.grounding_score,
         }
         for hook in self.post_generation_hooks:
             post_ctx = hook(post_ctx)
 
         final_answer = str(post_ctx["answer"])
         final_citations = list(post_ctx["citations"])
-        completion_tokens = self.budget_manager.count_tokens(final_answer)
-
-        yield {"type": "citations", "data": {"citations": final_citations}}
-
-        # Populate semantic cache only when grounded and not blocked
-        self.semantic_cache.store(
-            tenant_id=tenant_id,
-            source_id=source_id,
-            query=plan.rewritten_query,
-            response_payload={
-                "answer": final_answer,
-                "citations": final_citations,
-                "provider": provider_name,
-                "intent": plan.intent,
-                "strategy": plan.strategy,
-            },
-            grounded=bool(post_ctx.get("grounded")),
-            blocked=bool(post_ctx.get("blocked")),
+        completion_tokens = (
+            usage.completion_tokens
+            if usage is not None
+            else self.budget_manager.count_tokens(final_answer)
         )
+
+        yield {
+            "type": "citations",
+            "data": {
+                "citations": final_citations,
+                "grounding_score": cit_check.grounding_score,
+                "citation_accuracy": cit_check.citation_accuracy,
+                "verified_citations": cit_check.verified_citations,
+                "unverified_citations": cit_check.unverified_citations,
+                "redaction_count": redaction_res.total_redactions,
+                "redactions": [f.as_dict() for f in redaction_res.findings],
+            },
+        }
+
+        # Populate semantic cache ONLY when grounded, non-blocked, and not bypass_cache
+        if not bypass_cache:
+            self.semantic_cache.store(
+                tenant_id=tenant_id,
+                source_id=source_id,
+                query=plan.rewritten_query,
+                response_payload={
+                    "answer": final_answer,
+                    "citations": final_citations,
+                    "provider": actual_provider,
+                    "intent": plan.intent,
+                    "strategy": plan.strategy,
+                    "grounding_score": cit_check.grounding_score,
+                    "citation_accuracy": cit_check.citation_accuracy,
+                    "verified_citations": cit_check.verified_citations,
+                },
+                grounded=bool(post_ctx.get("grounded")),
+                blocked=bool(post_ctx.get("blocked")),
+            )
 
         # Persist conversation turn & telemetry
         latency_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
-        self.stm.record_turn(
-            tenant_id,
-            user_id,
-            active_session_id,
-            user_message=question,
-            assistant_message=final_answer,
-            citations=final_citations,
-            metadata={
-                "cache_hit": False,
-                "intent": plan.intent,
-                "strategy": plan.strategy,
-                "provider": provider_name,
-            },
-            source_id=source_id,
-        )
+        if persist_memory and active_session_id:
+            self.stm.record_turn(
+                tenant_id,
+                user_id,
+                active_session_id,
+                user_message=question,
+                assistant_message=final_answer,
+                citations=final_citations,
+                metadata={
+                    "cache_hit": False,
+                    "intent": plan.intent,
+                    "strategy": plan.strategy,
+                    "provider": actual_provider,
+                    "grounding_score": cit_check.grounding_score,
+                    "redaction_count": redaction_res.total_redactions,
+                },
+                source_id=source_id,
+            )
+
         self.metric_repo.create(
             tenant_id=tenant_id,
             user_id=user_id,
             source_id=source_id,
             intent=plan.intent,
             strategy=plan.strategy,
-            provider=provider_name,
+            provider=actual_provider,
             cache_hit=False,
-            grounding_score=1.0 if post_ctx.get("grounded") else 0.0,
+            grounding_score=cit_check.grounding_score,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
-            estimated_cost_usd=0.0,
+            estimated_cost_usd=estimated_cost,
             latency_ms=latency_ms,
         )
+        if self.metrics is not None:
+            self.metrics.record_rag_query(
+                intent=plan.intent,
+                strategy=plan.strategy,
+                provider=actual_provider,
+                cache_hit=False,
+            )
 
         yield {
             "type": "done",
             "data": {
                 "status": "success",
+                "blocked": bool(post_ctx.get("blocked")),
                 "session_id": active_session_id,
                 "latency_ms": latency_ms,
                 "cache_hit": False,
                 "strategy": plan.strategy,
                 "intent": plan.intent,
-                "provider": provider_name,
+                "provider": actual_provider,
+                "grounding_score": cit_check.grounding_score,
+                "citation_accuracy": cit_check.citation_accuracy,
+                "redaction_count": redaction_res.total_redactions,
+                "estimated_cost_usd": estimated_cost,
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
                 "total_tokens": prompt_tokens + completion_tokens,
@@ -425,6 +654,8 @@ class RAGOrchestrator:
         session_id: Optional[str] = None,
         top_k: Optional[int] = None,
         strategy_override: Optional[StrategyType] = None,
+        bypass_cache: bool = False,
+        persist_memory: bool = True,
     ) -> Dict[str, Any]:
         """Synchronous convenience wrapper around `stream(...)`."""
         tokens: List[str] = []
@@ -440,6 +671,8 @@ class RAGOrchestrator:
             session_id=session_id,
             top_k=top_k,
             strategy_override=strategy_override,
+            bypass_cache=bypass_cache,
+            persist_memory=persist_memory,
         ):
             etype = event["type"]
             data = event["data"]
@@ -447,6 +680,13 @@ class RAGOrchestrator:
                 tokens.append(data["token"])
             elif etype == "citations":
                 citations = data["citations"]
+                trace["citation_verification"] = {
+                    "grounding_score": data.get("grounding_score"),
+                    "citation_accuracy": data.get("citation_accuracy"),
+                    "verified_citations": data.get("verified_citations", []),
+                    "unverified_citations": data.get("unverified_citations", []),
+                    "redaction_count": data.get("redaction_count", 0),
+                }
             elif etype == "done":
                 done_meta = data
             else:
@@ -461,6 +701,11 @@ class RAGOrchestrator:
             "strategy": done_meta.get("strategy"),
             "provider": done_meta.get("provider"),
             "cache_hit": bool(done_meta.get("cache_hit", False)),
+            "blocked": bool(done_meta.get("blocked", False)),
+            "grounding_score": done_meta.get("grounding_score"),
+            "citation_accuracy": done_meta.get("citation_accuracy"),
+            "redaction_count": int(done_meta.get("redaction_count", 0)),
+            "estimated_cost_usd": float(done_meta.get("estimated_cost_usd", 0.0)),
             "latency_ms": float(done_meta.get("latency_ms", 0.0)),
             "prompt_tokens": int(done_meta.get("prompt_tokens", 0)),
             "completion_tokens": int(done_meta.get("completion_tokens", 0)),

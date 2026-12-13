@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 
 from app.api.middleware.auth import get_container
 from app.api.schemas.health import HealthResponse
@@ -67,3 +67,19 @@ def health_check(container=Depends(get_container)) -> HealthResponse:
         components=components,
         plugins=container.plugins.list_plugins(),
     )
+
+
+@router.get(
+    "/metrics",
+    status_code=status.HTTP_200_OK,
+    summary="Prometheus metrics exposition endpoint",
+    description=(
+        "Exports request counts, latency histograms, semantic cache hit ratio, LLM token/cost "
+        "counters, circuit breaker states, and guardrail telemetry in Prometheus text format."
+    ),
+)
+def prometheus_metrics(container=Depends(get_container)) -> Response:
+    llm = container.plugins.get("llm_provider")
+    circuit_snapshots = llm.get_circuit_snapshots() if hasattr(llm, "get_circuit_snapshots") else {}
+    body = container.metrics.render_prometheus(circuit_snapshots=circuit_snapshots)
+    return Response(content=body, media_type="text/plain; version=0.0.4; charset=utf-8")

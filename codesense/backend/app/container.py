@@ -22,18 +22,24 @@ from app.db.repositories import (
     TenantRepository,
     UserRepository,
 )
+from app.monitoring.metrics import MetricsRegistry
 from app.monitoring.structured_logger import configure_logging, get_logger
 from app.plugins.adapters.document_upload_adapter import DocumentUploadAdapter
 from app.plugins.adapters.github_adapter import GitHubRepoAdapter
 from app.plugins.graph_db.networkx_graph import NetworkXGraphStore
 from app.plugins.keyword_search.bm25_store import BM25KeywordStore
 from app.plugins.llm.basic_gateway import BasicLLMGateway
+from app.plugins.llm.resilient_gateway import ResilientLLMGateway
 from app.plugins.registry import PluginRegistry
 from app.plugins.vector_db.pgvector_store import PgVectorStore
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
 from app.services.context.context_assembler import ContextAssembler
 from app.services.context.token_budget import TokenBudgetManager, TokenCounter
+from app.services.evaluation.rag_evaluator import RAGEvaluator
+from app.services.guardrails.citation_verifier import CitationVerifier
+from app.services.guardrails.injection_detector import InjectionDetector
+from app.services.guardrails.pii_secret_redactor import PIISecretRedactor
 from app.services.ingestion.async_pipeline import IngestionPipeline
 from app.services.ingestion.embedders import build_embedder
 from app.services.ingestion.job_manager import JobManager
@@ -88,8 +94,10 @@ class Container:
         )
         # Shared by chunk indexing (Phase 2) and the semantic cache (Phase 3)
         self.embedder = build_embedder(self.settings)
+        self.metrics = MetricsRegistry()
         self.plugins = PluginRegistry()
-        self.llm_gateway = BasicLLMGateway(self.settings)
+        self.basic_llm_gateway = BasicLLMGateway(self.settings)
+        self.llm_gateway = ResilientLLMGateway(self.settings, metrics=self.metrics)
 
         self.ingestion_pipeline = IngestionPipeline(
             settings=self.settings,
@@ -158,6 +166,19 @@ class Container:
         )
         self.vector_sub_agent = VectorSubAgent(self.hybrid_retriever)
         self.graph_sub_agent = GraphSubAgent(self.graph_retriever, self.chunk_repo)
+
+        # Phase 4: Guardrails & Built-In RAG Evaluation Harness
+        self.injection_detector = InjectionDetector(
+            enabled=self.settings.guardrails_enabled,
+            block_on_detect=self.settings.guardrail_block_injections,
+        )
+        self.pii_redactor = PIISecretRedactor(
+            enabled=self.settings.guardrails_enabled,
+            redact_secrets=self.settings.guardrail_redact_secrets,
+            redact_pii=self.settings.guardrail_redact_pii,
+        )
+        self.citation_verifier = CitationVerifier()
+
         self.rag_orchestrator = RAGOrchestrator(
             settings=self.settings,
             plugins=self.plugins,
@@ -172,6 +193,20 @@ class Container:
             context_assembler=self.context_assembler,
             stm_service=self.stm_service,
             ltm_service=self.ltm_service,
+            injection_detector=self.injection_detector,
+            pii_redactor=self.pii_redactor,
+            citation_verifier=self.citation_verifier,
+            audit_service=self.audit_service,
+            metrics=self.metrics,
+        )
+        self.rag_evaluator = RAGEvaluator(
+            settings=self.settings,
+            orchestrator=self.rag_orchestrator,
+            source_repo=self.source_repo,
+            document_repo=self.document_repo,
+            graph_retriever=self.graph_retriever,
+            citation_verifier=self.citation_verifier,
+            audit_service=self.audit_service,
         )
         self._started = False
 
@@ -234,7 +269,8 @@ class Container:
         uploads = DocumentUploadAdapter(s)
         self.plugins.register("source_adapter", github.source_type, github, set_active=True)
         self.plugins.register("source_adapter", uploads.source_type, uploads)
-        self.plugins.register("llm_provider", "basic", self.llm_gateway, set_active=True)
+        self.plugins.register("llm_provider", "basic", self.basic_llm_gateway)
+        self.plugins.register("llm_provider", "resilient", self.llm_gateway, set_active=True)
 
         # Optional backends (qdrant / neo4j / pg_tsvector) are registered by their plugin modules
         # when implemented; until then fail fast with a clear message instead of at first request.

@@ -51,6 +51,11 @@ class QueryResponse(BaseModel):
     strategy: Optional[str] = None
     provider: Optional[str] = None
     cache_hit: bool = False
+    blocked: bool = False
+    grounding_score: Optional[float] = None
+    citation_accuracy: Optional[float] = None
+    redaction_count: int = 0
+    estimated_cost_usd: float = 0.0
     latency_ms: float = 0.0
     prompt_tokens: int = 0
     completion_tokens: int = 0
