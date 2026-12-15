@@ -30,6 +30,9 @@ logger = get_logger(__name__)
 
 # Approximate per-1M-token USD pricing: (prompt_per_1M, completion_per_1M)
 MODEL_PRICING_USD_PER_1M: Dict[str, Tuple[float, float]] = {
+    "gemini-2.5-flash": (0.15, 0.60),
+    "gemini-2.0-flash": (0.10, 0.40),
+    "gemini-2.5-pro": (1.25, 10.00),
     "llama-3.3-70b-versatile": (0.59, 0.79),
     "gpt-4o-mini": (0.15, 0.60),
     "claude-3-5-sonnet-20241022": (3.00, 15.00),
@@ -39,6 +42,7 @@ MODEL_PRICING_USD_PER_1M: Dict[str, Tuple[float, float]] = {
 }
 
 PROVIDER_DEFAULT_MODELS: Dict[str, str] = {
+    "gemini": "gemini-2.5-flash",
     "groq": "llama-3.3-70b-versatile",
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-sonnet-20241022",
@@ -208,6 +212,8 @@ class ResilientLLMGateway(ILLMProvider):
         self._custom_handlers = dict(provider_handlers or {})
         self._enable_ollama = enable_ollama
 
+        self.gemini_key = settings.gemini_api_key if settings else ""
+        self.gemini_model = (settings.gemini_model if settings else "gemini-2.5-flash") or "gemini-2.5-flash"
         self.groq_key = settings.groq_api_key if settings else ""
         self.openai_key = settings.openai_api_key if settings else ""
         self.anthropic_key = settings.anthropic_api_key if settings else ""
@@ -217,7 +223,7 @@ class ResilientLLMGateway(ILLMProvider):
         self.fallback_chain: List[str] = (
             settings.llm_fallback_list
             if settings
-            else ["groq", "openai", "anthropic", "huggingface", "ollama", "local_synthesizer"]
+            else ["gemini", "groq", "openai", "anthropic", "huggingface", "ollama", "local_synthesizer"]
         )
         if "local_synthesizer" not in self.fallback_chain:
             self.fallback_chain.append("local_synthesizer")
@@ -243,6 +249,8 @@ class ResilientLLMGateway(ILLMProvider):
         p = provider.lower()
         if p in self._custom_handlers:
             return True
+        if p == "gemini":
+            return _is_valid_api_key(self.gemini_key, ("aizasyyour", "your_gemini"))
         if p == "groq":
             return _is_valid_api_key(self.groq_key, ("gsk_your",))
         if p == "openai":
@@ -267,7 +275,10 @@ class ResilientLLMGateway(ILLMProvider):
         return "local_synthesizer"
 
     def get_active_model(self) -> str:
-        return PROVIDER_DEFAULT_MODELS.get(self.get_active_provider(), "offline")
+        active = self.get_active_provider()
+        if active == "gemini":
+            return self.gemini_model
+        return PROVIDER_DEFAULT_MODELS.get(active, "offline")
 
     def get_last_usage(self) -> Optional[LLMUsage]:
         return _last_usage_ctx.get()
@@ -329,7 +340,7 @@ class ResilientLLMGateway(ILLMProvider):
                 self._sync_breaker_metric(prov, breaker)
                 return self._finalize_usage(
                     provider=prov,
-                    model=PROVIDER_DEFAULT_MODELS.get(prov, prov),
+                    model=self.gemini_model if prov == "gemini" else PROVIDER_DEFAULT_MODELS.get(prov, prov),
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     text=text,
@@ -430,6 +441,14 @@ class ResilientLLMGateway(ILLMProvider):
         if provider in self._custom_handlers:
             return self._custom_handlers[provider](system_prompt, user_prompt, temperature)
 
+        if provider == "gemini":
+            return self._call_gemini(
+                api_key=self.gemini_key,
+                model=self.gemini_model,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                temperature=temperature,
+            )
         if provider == "groq":
             return self._call_openai_compatible(
                 base_url="https://api.groq.com/openai/v1",
@@ -472,6 +491,40 @@ class ResilientLLMGateway(ILLMProvider):
         if resp.status_code in _TRANSIENT_HTTP_CODES:
             raise TransientProviderError(msg, status_code=resp.status_code)
         raise ProviderError(msg, status_code=resp.status_code)
+
+    def _call_gemini(
+        self,
+        *,
+        api_key: str,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float,
+    ) -> Tuple[str, Optional[int], Optional[int]]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        resp = requests.post(
+            url,
+            headers={
+                "x-goog-api-key": api_key,
+                "Content-Type": "application/json",
+            },
+            json={
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                "generationConfig": {
+                    "temperature": temperature,
+                    "maxOutputTokens": 1500,
+                },
+            },
+            timeout=45,
+        )
+        self._raise_for_status("gemini", resp)
+        data = resp.json()
+        candidates = data.get("candidates") or []
+        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+        usage = data.get("usageMetadata") or {}
+        return text, usage.get("promptTokenCount"), usage.get("candidatesTokenCount")
 
     def _call_openai_compatible(
         self,

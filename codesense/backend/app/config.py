@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     storage_root: str = "storage"
 
     # Optional LLM Provider Credentials
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
     groq_api_key: str = ""
     openai_api_key: str = ""
     anthropic_api_key: str = ""
@@ -95,7 +97,7 @@ class Settings(BaseSettings):
     default_top_k: int = Field(default=5, ge=1, le=30)
 
     # Phase 4: Resilient LLM Gateway, Guardrails & Observability
-    llm_fallback_chain: str = "groq,openai,anthropic,huggingface,ollama,local_synthesizer"
+    llm_fallback_chain: str = "gemini,groq,openai,anthropic,huggingface,ollama,local_synthesizer"
     llm_circuit_failure_threshold: int = Field(default=3, ge=1, le=20)
     llm_circuit_cooldown_seconds: int = Field(default=60, ge=1, le=3600)
     llm_max_retries: int = Field(default=2, ge=0, le=10)

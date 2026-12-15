@@ -69,6 +69,11 @@ _SECRET_RULES: List[Tuple[str, str, re.Pattern]] = [
         re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b"),
     ),
     (
+        "google_api_key",
+        "[REDACTED:GOOGLE_API_KEY]",
+        re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b"),
+    ),
+    (
         "groq_api_key",
         "[REDACTED:GROQ_KEY]",
         re.compile(r"\bgsk_[A-Za-z0-9]{20,}\b"),

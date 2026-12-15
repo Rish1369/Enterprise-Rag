@@ -125,3 +125,60 @@ def test_anthropic_api_key_validation_accepts_real_prefix_and_rejects_placeholde
     gw_placeholder = ResilientLLMGateway(settings=placeholder_settings)
     assert gw_placeholder.is_provider_configured("anthropic") is False
     assert gw_placeholder.get_active_provider() == "local_synthesizer"
+
+
+def test_gemini_provider_key_validation_rest_call_and_usage_accounting(monkeypatch):
+    import requests
+    from app.services.guardrails.pii_secret_redactor import PIISecretRedactor
+
+    fake_key = "AIzaSy" + "D1234567890abcdefghijklmnopqrstuv"
+    settings = Settings(gemini_api_key=fake_key, gemini_model="gemini-2.5-flash")
+    gw = ResilientLLMGateway(settings=settings)
+    assert gw.is_provider_configured("gemini") is True
+    assert gw.get_active_provider() == "gemini"
+    assert gw.get_active_model() == "gemini-2.5-flash"
+
+    # Placeholder rejected
+    assert ResilientLLMGateway(settings=Settings(gemini_api_key="AIzaSyYourKeyHere")).is_provider_configured("gemini") is False
+
+    captured = {}
+
+    class _FakeResp:
+        status_code = 200
+        text = "ok"
+
+        @staticmethod
+        def json():
+            return {
+                "candidates": [
+                    {"content": {"parts": [{"text": "Gemini grounded answer [pkg/utils.py:1-3]."}]}}
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 320,
+                    "candidatesTokenCount": 80,
+                },
+            }
+
+    def _fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+        return _FakeResp()
+
+    monkeypatch.setattr(requests, "post", _fake_post)
+
+    text, usage = gw.complete_with_usage("Be accurate.", "Where is format_name defined?")
+    assert "Gemini grounded answer" in text
+    assert captured["url"].endswith("/models/gemini-2.5-flash:generateContent")
+    assert captured["headers"]["x-goog-api-key"] == fake_key
+    assert captured["json"]["systemInstruction"]["parts"][0]["text"] == "Be accurate."
+    assert usage.provider == "gemini"
+    assert usage.model == "gemini-2.5-flash"
+    assert usage.prompt_tokens == 320
+    assert usage.completion_tokens == 80
+    assert usage.estimated_cost_usd == estimate_cost_usd("gemini-2.5-flash", 320, 80)
+
+    # PIISecretRedactor also scrubs leaked Google/Gemini keys
+    redacted = PIISecretRedactor().redact(f"GEMINI_API_KEY={fake_key}")
+    assert fake_key not in redacted.redacted_text
+    assert "[REDACTED:GOOGLE_API_KEY]" in redacted.redacted_text

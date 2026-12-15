@@ -44,6 +44,8 @@ class ModelProfile:
 
 
 DEFAULT_MODEL_PROFILES: Dict[str, ModelProfile] = {
+    "gemini-2.5-flash": ModelProfile("gemini-2.5-flash", context_window=65536, output_reserve=4096),
+    "gemini": ModelProfile("gemini", context_window=65536, output_reserve=4096),
     "llama-3.3-70b-versatile": ModelProfile("llama-3.3-70b-versatile", context_window=32768, output_reserve=2048),
     "gpt-4o-mini": ModelProfile("gpt-4o-mini", context_window=65536, output_reserve=2048),
     "claude-3-5-sonnet": ModelProfile("claude-3-5-sonnet", context_window=65536, output_reserve=4096),
@@ -126,6 +128,8 @@ class TokenBudgetManager:
         for name, profile in self.profiles.items():
             if name.lower() == key:
                 return profile
+        if "gemini" in key:
+            return self.profiles["gemini-2.5-flash"]
         if "claude" in key:
             return self.profiles["claude-3-5-sonnet"]
         if "gpt-4" in key:
