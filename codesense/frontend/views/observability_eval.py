@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from api_client import parse_eval_cases
-from styles import circuit_card, fmt_float, fmt_int, fmt_ms, fmt_pct, fmt_usd, kpi_card, section_header
+from styles import circuit_card, fmt_float, fmt_int, fmt_ms, fmt_pct, fmt_usd, kpi_band, section_header
 from views.common import can_write, get_client, is_admin, load_sources, require_source, role_notice, safe_call
 
 AUDIT_ACTIONS = [
@@ -46,30 +46,21 @@ SAMPLE_DATASET = json.dumps(
     indent=2,
 )
 
-# Warm-harmonized chart layout matching obsidian glass tokens
+# Warm editorial chart layout matching parchment light ground
 _CHART_LAYOUT = dict(
     paper_bgcolor="rgba(0,0,0,0)",
     plot_bgcolor="rgba(0,0,0,0)",
-    font=dict(family="Plus Jakarta Sans, sans-serif", color="#f2ece2"),
+    font=dict(family="Plus Jakarta Sans, sans-serif", color="#1c1917"),
     margin=dict(l=12, r=12, t=42, b=12),
     height=300,
-    xaxis=dict(gridcolor="rgba(243, 234, 220, 0.07)", zerolinecolor="rgba(243, 234, 220, 0.1)"),
-    yaxis=dict(gridcolor="rgba(243, 234, 220, 0.07)", zerolinecolor="rgba(243, 234, 220, 0.1)"),
+    xaxis=dict(gridcolor="#e8e3db", zerolinecolor="#d6cfc4"),
+    yaxis=dict(gridcolor="#e8e3db", zerolinecolor="#d6cfc4"),
 )
-_WARM_PALETTE = ["#d97757", "#73aeb8", "#82b88a", "#e0ad5c", "#b595c9", "#df756c"]
+_WARM_PALETTE = ["#d96b52", "#1c1917", "#1f6b43", "#9a5b13", "#1d6470", "#664182"]
 
 
 def _kpi_row(items: List[tuple]) -> None:
-    # Split 6 KPIs into a clean symmetrical 3x2 grid when >= 6 items, else single equal row
-    if len(items) == 6:
-        for start in (0, 3):
-            cols = st.columns(3, gap="medium")
-            for col, (label, value, hint) in zip(cols, items[start : start + 3]):
-                col.markdown(kpi_card(label, value, hint), unsafe_allow_html=True)
-        return
-    cols = st.columns(len(items), gap="medium")
-    for col, (label, value, hint) in zip(cols, items):
-        col.markdown(kpi_card(label, value, hint), unsafe_allow_html=True)
+    st.markdown(kpi_band(items, featured_index=0), unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------- observability
@@ -87,7 +78,7 @@ def _charts(recent: List[Dict[str, Any]], live: Dict[str, Any]) -> None:
                     y="latency_ms",
                     markers=True,
                     title="Query latency (ms)",
-                    color_discrete_sequence=["#d97757"],
+                    color_discrete_sequence=["#d96b52"],
                 )
                 fig.update_layout(**_CHART_LAYOUT, xaxis_title=None, yaxis_title=None)
                 st.plotly_chart(fig, width="stretch", key="obs_latency", config={"displaylogo": False})
@@ -121,8 +112,8 @@ def _charts(recent: List[Dict[str, Any]], live: Dict[str, Any]) -> None:
                 provs = list(tokens)
                 fig = go.Figure(
                     [
-                        go.Bar(name="Prompt", x=provs, y=[tokens[p].get("prompt", 0) for p in provs], marker_color="#d97757"),
-                        go.Bar(name="Completion", x=provs, y=[tokens[p].get("completion", 0) for p in provs], marker_color="#73aeb8"),
+                        go.Bar(name="Prompt", x=provs, y=[tokens[p].get("prompt", 0) for p in provs], marker_color="#d96b52"),
+                        go.Bar(name="Completion", x=provs, y=[tokens[p].get("completion", 0) for p in provs], marker_color="#1c1917"),
                     ]
                 )
                 fig.update_layout(**_CHART_LAYOUT, barmode="stack", title="LLM tokens by provider")

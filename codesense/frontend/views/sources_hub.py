@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from api_client import JOB_STAGES, TERMINAL_JOB_STATES
-from styles import badge, badges, esc, fmt_int, job_status_badge, section_header, source_status_badge
+from styles import badge, badges, esc, fmt_int, job_status_badge, kpi_band, section_header, source_status_badge
 from views.common import (
     can_write,
     get_client,
@@ -290,6 +290,22 @@ def render() -> None:
         section_header(
             "Sources and ingestion",
             "Connect repositories or upload technical documents. Incremental SHA-256 hashing skips unchanged files automatically.",
+        ),
+        unsafe_allow_html=True,
+    )
+    total_files = sum(int(s.get("file_count") or 0) for s in sources)
+    total_chunks = sum(int(s.get("chunk_count") or 0) for s in sources)
+    total_symbols = sum(int(s.get("symbol_count") or 0) for s in sources)
+    ready_count = sum(1 for s in sources if str(s.get("status", "")).lower() == "ready")
+    st.markdown(
+        kpi_band(
+            [
+                ("Indexed chunks", fmt_int(total_chunks), f"Across {fmt_int(total_files)} files"),
+                ("Knowledge sources", fmt_int(len(sources)), f"{fmt_int(ready_count)} ready for retrieval"),
+                ("AST symbols", fmt_int(total_symbols), "Functions, classes, modules"),
+                ("Active source", (next((s["name"] for s in sources if s["id"] == st.session_state.get("active_source_id")), None) or "None")[:22], "Selected in workspace"),
+            ],
+            featured_index=0,
         ),
         unsafe_allow_html=True,
     )

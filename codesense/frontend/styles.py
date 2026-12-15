@@ -1,4 +1,4 @@
-"""Claude-inspired warm glassmorphic theme + safe HTML component helpers.
+"""Warm parchment & obsidian ledger theme + safe HTML component helpers.
 
 CSS tokens and rules live in `theme.css` (stamped & linted by Hallmark).
 All helpers return escaped HTML strings for safe rendering via `st.markdown(..., unsafe_allow_html=True)`.
@@ -86,6 +86,23 @@ def kpi_card(label: str, value: Any, hint: str = "") -> str:
         f"<div class='kpi-card'><div class='kpi-label'>{esc(label)}</div>"
         f"<div class='kpi-value'>{esc(value)}</div>{hint_html}</div>"
     )
+
+
+def kpi_band(items: Iterable[tuple], featured_index: int = 0) -> str:
+    """Render a dark obsidian horizontal telemetry strip with warm terracotta lead figure."""
+    cells = []
+    for idx, item in enumerate(items):
+        label, value = item[0], item[1]
+        hint = item[2] if len(item) > 2 else ""
+        cls = "kpi-band-cell is-featured" if idx == featured_index else "kpi-band-cell"
+        hint_html = f"<div class='kpi-band-hint'>{esc(hint)}</div>" if hint else ""
+        cells.append(
+            f"<div class='{cls}'>"
+            f"<div class='kpi-band-label'>{esc(label)}</div>"
+            f"<div class='kpi-band-value'>{esc(value)}</div>"
+            f"{hint_html}</div>"
+        )
+    return f"<div class='kpi-band'>{''.join(cells)}</div>"
 
 
 def trace_row(step: str, body_html: str) -> str:

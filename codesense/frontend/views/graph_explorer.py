@@ -13,21 +13,21 @@ from styles import badge, badges, esc, fmt_int, section_header
 from views.common import get_client, load_sources, require_source, safe_call
 
 NODE_TYPES = ["Source", "File", "Module", "Class", "Function", "DocSection"]
-# Warm-harmonized palette aligned with Claude-inspired obsidian glass theme
+# Warm editorial palette aligned with parchment & obsidian ledger theme
 NODE_COLORS = {
-    "Source": "#d97757",
-    "File": "#73aeb8",
-    "Module": "#b595c9",
-    "Class": "#e0ad5c",
-    "Function": "#82b88a",
-    "DocSection": "#df756c",
+    "Source": "#d96b52",
+    "File": "#1d6470",
+    "Module": "#664182",
+    "Class": "#9a5b13",
+    "Function": "#1f6b43",
+    "DocSection": "#b4322b",
 }
 EDGE_COLORS = {
-    "CONTAINS": "rgba(184, 174, 160, 0.28)",
-    "IMPORTS": "rgba(115, 174, 184, 0.52)",
-    "CALLS": "rgba(130, 184, 138, 0.58)",
+    "CONTAINS": "rgba(120, 113, 108, 0.28)",
+    "IMPORTS": "rgba(29, 100, 112, 0.45)",
+    "CALLS": "rgba(31, 107, 67, 0.50)",
 }
-_DEFAULT_EDGE_COLOR = "rgba(217, 119, 87, 0.45)"
+_DEFAULT_EDGE_COLOR = "rgba(217, 107, 82, 0.48)"
 
 
 # ---------------------------------------------------------------------- pure figure builder
@@ -90,10 +90,10 @@ def build_plotly_graph_figure(
         margin=dict(l=12, r=12, t=12, b=12),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Plus Jakarta Sans, sans-serif", color="#f2ece2"),
+        font=dict(family="Plus Jakarta Sans, sans-serif", color="#1c1917"),
         legend=dict(
-            bgcolor="rgba(24, 22, 19, 0.78)",
-            bordercolor="rgba(243, 234, 220, 0.12)",
+            bgcolor="rgba(255, 255, 255, 0.88)",
+            bordercolor="#e5e0d8",
             borderwidth=1,
         ),
         xaxis=dict(visible=False),
@@ -108,7 +108,7 @@ def build_plotly_graph_figure(
             xref="paper",
             yref="paper",
             showarrow=False,
-            font=dict(size=15, color="#9b9184"),
+            font=dict(size=15, color="#78716c"),
         )
         return fig
 
@@ -156,8 +156,8 @@ def build_plotly_graph_figure(
             base = 9 + min(d, 25) * 0.9
             is_hi = n["id"] in highlight or n["id"] == center_id
             sizes.append(base * (1.6 if n["id"] == center_id else 1.3 if is_hi else 1.0))
-            line_w.append(2.8 if is_hi else 0.7)
-            line_c.append("#f2ece2" if is_hi else "rgba(23, 22, 20, 0.92)")
+            line_w.append(2.8 if is_hi else 0.9)
+            line_c.append("#1c1917" if is_hi else "rgba(255, 255, 255, 0.92)")
             symbols.append("star" if n["id"] == center_id else "circle")
         show_labels = len(node_list) <= 60
         fig.add_trace(
@@ -167,14 +167,14 @@ def build_plotly_graph_figure(
                 mode="markers+text" if show_labels else "markers",
                 text=[str(n.get("name") or "")[:24] for n in items] if show_labels else None,
                 textposition="top center",
-                textfont=dict(size=9.5, color="#cdc4b7"),
+                textfont=dict(size=9.5, color="#44403c"),
                 name=f"{ntype} ({len(items)})",
                 customdata=[n["id"] for n in items],
                 hovertext=[_hover(n, degree.get(n["id"], 0)) for n in items],
                 hoverinfo="text",
                 marker=dict(
                     size=sizes,
-                    color=NODE_COLORS.get(ntype, "#9b9184"),
+                    color=NODE_COLORS.get(ntype, "#78716c"),
                     symbol=symbols,
                     line=dict(width=line_w, color=line_c),
                     opacity=0.95,

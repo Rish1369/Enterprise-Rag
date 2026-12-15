@@ -1,69 +1,76 @@
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: Claude-inspired warm obsidian glass (custom) · redesign: full · v2.0.0
- * Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: R, glass blur can feel heavy if layered; restrained to one surface layer with hairline warm borders and zero nested cards
- * Hallmark · waive 65 · warm charcoal dark canvas (L 14) with terracotta accent · user explicitly asked for Claude-inspired humane warmth with glass effect
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Warm parchment & obsidian ledger (custom) · redesign: full · v2.0.0
+ * Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: R, mixing a dark obsidian KPI ledger strip onto a warm parchment ground demands disciplined contrast; dark ink is reserved solely for the hero KPI strip, brand tile, and single primary button
  */
 
-@import url('https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 :root {
   /* Fonts */
-  --font-display: 'Newsreader', Georgia, serif;
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
-  /* Warm Obsidian Parchment & Smoked Glass Palette */
-  --color-bg: #171614;
-  --color-bg-raised: #1e1c19;
-  --color-sidebar: rgba(24, 22, 19, 0.88);
-  --color-glass: rgba(35, 32, 28, 0.72);
-  --color-glass-strong: rgba(43, 39, 34, 0.84);
-  --color-glass-hover: rgba(50, 45, 39, 0.88);
-  --color-input: rgba(26, 24, 21, 0.90);
+  /* Warm Alabaster Parchment & Frosted Paper Glass Palette */
+  --color-bg: #f4f1ec;
+  --color-bg-raised: #f8f6f2;
+  --color-sidebar: #f8f6f2;
+  --color-glass: rgba(255, 255, 255, 0.90);
+  --color-glass-strong: #ffffff;
+  --color-glass-hover: #f7f4ef;
+  --color-rail: #ebe7e0;
+  --color-input: #ffffff;
 
-  /* Warm Hairline Borders & Glass Sheen */
-  --color-border: rgba(243, 234, 220, 0.10);
-  --color-border-strong: rgba(243, 234, 220, 0.18);
-  --color-border-accent: rgba(217, 119, 87, 0.44);
-  --glass-sheen: inset 0 1px 0 rgba(247, 239, 227, 0.06);
+  /* Dark Obsidian Ledger Accent Surface (KPI band, brand tile, primary CTA) */
+  --color-obsidian: #1c1917;
+  --color-obsidian-hover: #2d2926;
+  --color-on-obsidian: #f8f6f2;
+  --color-obsidian-muted: #a8a29e;
+  --color-obsidian-subtle: #8c8680;
+  --color-obsidian-divider: rgba(244, 241, 236, 0.13);
 
-  /* Humanist Ink Hierarchy (warm alabaster, never pure #fff) */
-  --color-ink: #f2ece2;
-  --color-ink-secondary: #cdc4b7;
-  --color-ink-muted: #9b9184;
-  --color-ink-subtle: #786f64;
+  /* Crisp Warm Hairline Borders */
+  --color-border: #e5e0d8;
+  --color-border-strong: #d6cfc4;
+  --color-border-hover: #bfb6a8;
+  --glass-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 
-  /* Signature Humane Accent (Claude Terracotta) */
-  --color-accent: #d97757;
-  --color-accent-hover: #e4896b;
-  --color-accent-ink: #1a1613;
-  --color-accent-soft: rgba(217, 119, 87, 0.14);
-  --color-accent-border: rgba(217, 119, 87, 0.34);
-  --color-focus: #e8997d;
+  /* Editorial Charcoal Ink Hierarchy */
+  --color-ink: #1c1917;
+  --color-ink-secondary: #44403c;
+  --color-ink-muted: #78716c;
+  --color-ink-subtle: #8a8279;
 
-  /* Semantic Status Tokens (warm-harmonized) */
-  --color-sage: #82b88a;
-  --color-sage-soft: rgba(130, 184, 138, 0.13);
-  --color-sage-border: rgba(130, 184, 138, 0.32);
+  /* Signature Warm Terracotta Highlight (Lead KPI figure + active cues) */
+  --color-accent: #d96b52;
+  --color-accent-text: #b5452d;
+  --color-accent-soft: #fcece7;
+  --color-accent-border: #f2c6b9;
+  --color-focus: #c9583e;
 
-  --color-ochre: #e0ad5c;
-  --color-ochre-soft: rgba(224, 173, 92, 0.13);
-  --color-ochre-border: rgba(224, 173, 92, 0.34);
+  /* Warm Pastel Status Pills (light ground, high-contrast ink) */
+  --color-sage: #1f6b43;
+  --color-sage-soft: #e7f4ec;
+  --color-sage-border: #bfe0cb;
 
-  --color-rust: #df756c;
-  --color-rust-soft: rgba(223, 117, 108, 0.14);
-  --color-rust-border: rgba(223, 117, 108, 0.36);
+  --color-ochre: #9a5b13;
+  --color-ochre-soft: #fcf1dc;
+  --color-ochre-border: #ecd3a2;
 
-  --color-teal: #73aeb8;
-  --color-teal-soft: rgba(115, 174, 184, 0.13);
-  --color-teal-border: rgba(115, 174, 184, 0.32);
+  --color-rust: #b4322b;
+  --color-rust-soft: #fbe7e6;
+  --color-rust-border: #efc2bf;
 
-  --color-plum: #b595c9;
-  --color-plum-soft: rgba(181, 149, 201, 0.13);
-  --color-plum-border: rgba(181, 149, 201, 0.32);
+  --color-teal: #1d6470;
+  --color-teal-soft: #e6f2f4;
+  --color-teal-border: #bddce1;
 
-  --color-stone: #b8aea0;
-  --color-stone-soft: rgba(184, 174, 160, 0.10);
-  --color-stone-border: rgba(184, 174, 160, 0.24);
+  --color-plum: #664182;
+  --color-plum-soft: #f2ebf7;
+  --color-plum-border: #dac8e8;
+
+  --color-stone: #57524c;
+  --color-stone-soft: #efece6;
+  --color-stone-border: #dcd6cc;
 
   /* Spacing Scale */
   --space-1: 0.25rem;
@@ -77,11 +84,11 @@
   /* Radii & Motion */
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-lg: 14px;
   --radius-pill: 9999px;
-  --blur-glass: blur(16px) saturate(125%);
+  --blur-glass: blur(12px) saturate(115%);
   --dur-micro: 140ms;
-  --dur-short: 220ms;
+  --dur-short: 200ms;
   --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* Layout */
@@ -120,10 +127,13 @@ pre,
   font-variant-numeric: tabular-nums;
 }
 
-/* Warm, restrained canvas (no neon orbs or purple-blue gradients) */
+/* Warm Parchment Canvas */
 .stApp {
   background-color: var(--color-bg);
-  background-image: linear-gradient(180deg, var(--color-bg-raised) 0%, var(--color-bg) 42%);
+}
+
+header[data-testid="stHeader"] {
+  background-color: transparent;
 }
 
 /* Capped, centered container with balanced symmetry */
@@ -135,7 +145,7 @@ pre,
   padding-inline: var(--space-6);
 }
 
-/* Focus-visible instant ring on every interactive control */
+/* Instant Focus-Visible Ring */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -149,11 +159,9 @@ summary:focus-visible,
   transition: none;
 }
 
-/* Sidebar Glass Shell */
+/* Soft Linen Sidebar Shell */
 section[data-testid="stSidebar"] {
   background-color: var(--color-sidebar);
-  backdrop-filter: var(--blur-glass);
-  -webkit-backdrop-filter: var(--blur-glass);
   border-right: 1px solid var(--color-border);
 }
 
@@ -170,8 +178,8 @@ h3,
 .section-heading {
   font-family: var(--font-display);
   color: var(--color-ink);
-  font-weight: 500;
-  letter-spacing: -0.015em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
   text-wrap: balance;
   overflow-wrap: break-word;
   min-width: 0;
@@ -188,33 +196,33 @@ h3,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-accent-soft);
-  border: 1px solid var(--color-accent-border);
-  color: var(--color-accent);
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background-color: var(--color-obsidian);
+  color: var(--color-on-obsidian);
   flex-shrink: 0;
 }
 
 .brand-title {
-  font-size: 1.85rem;
+  font-size: 1.75rem;
   line-height: 1.15;
   margin: 0;
 }
 
 .brand-title-sm {
   font-family: var(--font-display);
-  font-size: 1.4rem;
-  font-weight: 500;
-  line-height: 1.15;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
   color: var(--color-ink);
   margin: 0;
 }
 
 .brand-sub {
   color: var(--color-ink-muted);
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   line-height: 1.5;
   margin-top: var(--space-1);
   margin-bottom: var(--space-5);
@@ -226,8 +234,8 @@ h3,
 }
 
 .section-heading {
-  font-size: 1.45rem;
-  line-height: 1.25;
+  font-size: 1.5rem;
+  line-height: 1.2;
   margin: 0 0 var(--space-1) 0;
 }
 
@@ -259,7 +267,7 @@ h3,
   line-height: 1.45;
 }
 
-/* Unified Frosted Glass Container System (Streamlit bordered containers + custom cards) */
+/* Frosted Paper-Glass Boxed Containers */
 div[data-testid="stVerticalBlockBorderWrapper"] {
   background-color: var(--color-glass);
   backdrop-filter: var(--blur-glass);
@@ -286,7 +294,61 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
   box-shadow: var(--glass-sheen);
 }
 
-/* Symmetrical KPI Grid & Cards */
+/* Signature Dark Obsidian Telemetry Ledger Strip (RevRecover hero band) */
+.kpi-band {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  background-color: var(--color-obsidian);
+  color: var(--color-on-obsidian);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5) var(--space-2);
+  margin-bottom: var(--space-5);
+  border: 1px solid var(--color-obsidian);
+}
+
+.kpi-band-cell {
+  padding: var(--space-1) var(--space-5);
+  border-left: 1px solid var(--color-obsidian-divider);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.kpi-band-cell:first-child {
+  border-left: none;
+}
+
+.kpi-band-label {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--color-obsidian-muted);
+  line-height: 1.3;
+  margin-bottom: var(--space-2);
+}
+
+.kpi-band-value {
+  font-family: var(--font-mono);
+  font-size: 1.65rem;
+  font-weight: 600;
+  color: var(--color-on-obsidian);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.kpi-band-cell.is-featured .kpi-band-value {
+  color: var(--color-accent);
+}
+
+.kpi-band-hint {
+  font-size: 0.76rem;
+  color: var(--color-obsidian-subtle);
+  margin-top: var(--space-2);
+  line-height: 1.35;
+}
+
+/* Standalone Light KPI Card */
 .kpi-card {
   background-color: var(--color-glass);
   backdrop-filter: var(--blur-glass);
@@ -310,8 +372,8 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
 }
 
 .kpi-value {
-  font-family: var(--font-body);
-  font-size: 1.5rem;
+  font-family: var(--font-mono);
+  font-size: 1.45rem;
   font-weight: 600;
   color: var(--color-ink);
   font-variant-numeric: tabular-nums;
@@ -325,7 +387,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
   margin-top: var(--space-1);
 }
 
-/* Pills & Badges (sentence case, untracked, warm tones) */
+/* Warm Pastel Status Pills (sentence case, untracked) */
 .cs-badge-row {
   display: flex;
   flex-wrap: wrap;
@@ -339,23 +401,23 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  border-radius: var(--radius-pill);
-  padding: 0.18rem 0.65rem;
+  border-radius: var(--radius-sm);
+  padding: 0.2rem 0.62rem;
   font-size: 0.76rem;
-  font-weight: 500;
-  line-height: 1.4;
+  font-weight: 600;
+  line-height: 1.35;
   border: 1px solid var(--color-stone-border);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.cs-indigo  { background-color: var(--color-accent-soft); color: var(--color-accent-hover); border-color: var(--color-accent-border); }
-.cs-emerald { background-color: var(--color-sage-soft);   color: var(--color-sage);         border-color: var(--color-sage-border); }
-.cs-amber   { background-color: var(--color-ochre-soft);  color: var(--color-ochre);        border-color: var(--color-ochre-border); }
-.cs-red     { background-color: var(--color-rust-soft);   color: var(--color-rust);         border-color: var(--color-rust-border); }
-.cs-cyan    { background-color: var(--color-teal-soft);   color: var(--color-teal);         border-color: var(--color-teal-border); }
-.cs-violet  { background-color: var(--color-plum-soft);   color: var(--color-plum);         border-color: var(--color-plum-border); }
-.cs-slate   { background-color: var(--color-stone-soft);  color: var(--color-stone);        border-color: var(--color-stone-border); }
+.cs-indigo  { background-color: var(--color-accent-soft); color: var(--color-accent-text); border-color: var(--color-accent-border); }
+.cs-emerald { background-color: var(--color-sage-soft);   color: var(--color-sage);       border-color: var(--color-sage-border); }
+.cs-amber   { background-color: var(--color-ochre-soft);  color: var(--color-ochre);      border-color: var(--color-ochre-border); }
+.cs-red     { background-color: var(--color-rust-soft);   color: var(--color-rust);       border-color: var(--color-rust-border); }
+.cs-cyan    { background-color: var(--color-teal-soft);   color: var(--color-teal);       border-color: var(--color-teal-border); }
+.cs-violet  { background-color: var(--color-plum-soft);   color: var(--color-plum);       border-color: var(--color-plum-border); }
+.cs-slate   { background-color: var(--color-stone-soft);  color: var(--color-stone);      border-color: var(--color-stone-border); }
 
 /* Agentic Trace Rows */
 .trace-row {
@@ -377,7 +439,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
 .trace-step {
   display: inline-block;
   min-width: 72px;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font-weight: 600;
   font-size: 0.8rem;
   margin-right: var(--space-2);
@@ -386,7 +448,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
 /* Citations */
 .cite-ref {
   font-family: var(--font-mono);
-  color: var(--color-accent-hover);
+  color: var(--color-accent-text);
   font-size: 0.82rem;
 }
 
@@ -396,9 +458,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
   margin-bottom: var(--space-3);
-  background-color: var(--color-glass);
-  backdrop-filter: var(--blur-glass);
-  -webkit-backdrop-filter: var(--blur-glass);
+  background-color: var(--color-glass-strong);
 }
 
 .cb-closed    { border-color: var(--color-sage-border); }
@@ -427,7 +487,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
 }
 
 .auth-hero .brand-title {
-  font-size: 2.35rem;
+  font-size: 2.15rem;
   margin-top: var(--space-3);
 }
 
@@ -446,7 +506,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
 .demo-card-email {
   font-family: var(--font-mono);
   font-size: 0.78rem;
-  color: var(--color-accent-hover);
+  color: var(--color-accent-text);
   margin-bottom: var(--space-2);
 }
 
@@ -458,7 +518,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
   margin-bottom: var(--space-3);
 }
 
-/* Welcome Empty State (Claude-style calm greeting in Chat) */
+/* Welcome Empty State */
 .chat-empty {
   background-color: var(--color-glass);
   backdrop-filter: var(--blur-glass);
@@ -472,8 +532,9 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
 
 .chat-empty-title {
   font-family: var(--font-display);
-  font-size: 1.55rem;
-  font-weight: 500;
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--color-ink);
   text-wrap: balance;
   margin: 0 0 var(--space-2) 0;
@@ -486,13 +547,13 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
   max-width: 60ch;
 }
 
-/* Streamlit Component Refinement */
+/* Buttons: crisp white outline secondary + single obsidian primary */
 .stButton > button,
 .stFormSubmitButton > button {
   min-height: 38px;
   border-radius: var(--radius-sm);
   font-weight: 500;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   border: 1px solid var(--color-border-strong);
   background-color: transparent;
   color: var(--color-ink);
@@ -504,7 +565,8 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
 .stButton > button:hover,
 .stFormSubmitButton > button:hover {
   background-color: var(--color-glass-hover);
-  border-color: var(--color-border-accent);
+  border-color: var(--color-border-hover);
+  color: var(--color-ink);
 }
 
 .stButton > button:active,
@@ -514,17 +576,17 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
 
 .stButton > button[kind="primary"],
 .stFormSubmitButton > button[kind="primary"] {
-  background-color: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-accent-ink);
+  background-color: var(--color-obsidian);
+  border-color: var(--color-obsidian);
+  color: var(--color-on-obsidian);
   font-weight: 600;
 }
 
 .stButton > button[kind="primary"]:hover,
 .stFormSubmitButton > button[kind="primary"]:hover {
-  background-color: var(--color-accent-hover);
-  border-color: var(--color-accent-hover);
-  color: var(--color-accent-ink);
+  background-color: var(--color-obsidian-hover);
+  border-color: var(--color-obsidian-hover);
+  color: var(--color-on-obsidian);
 }
 
 /* Inputs & Selects */
@@ -537,36 +599,43 @@ textarea {
   color: var(--color-ink);
 }
 
-/* Tabs: symmetrical glass pill rail */
+/* Tabs: warm segmented pill rail (matching 7 days / 30 days / 90 days) */
 .stTabs [data-baseweb="tab-list"] {
-  gap: var(--space-2);
-  background-color: var(--color-glass);
+  gap: var(--space-1);
+  background-color: var(--color-rail);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   padding: var(--space-1);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-5);
+  width: fit-content;
 }
 
 .stTabs [data-baseweb="tab"] {
   border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-4);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 500;
   color: var(--color-ink-muted);
   background-color: transparent;
+  border: 1px solid transparent;
   transition: background-color var(--dur-micro) var(--ease-standard),
               color var(--dur-micro) var(--ease-standard);
+}
+
+.stTabs [data-baseweb="tab"]:hover {
+  color: var(--color-ink);
 }
 
 .stTabs [data-baseweb="tab"][aria-selected="true"] {
   background-color: var(--color-glass-strong);
   color: var(--color-ink);
-  border: 1px solid var(--color-border-strong);
+  font-weight: 600;
+  border: 1px solid var(--color-border);
 }
 
 .stTabs [data-baseweb="tab-highlight"] {
-  background-color: var(--color-accent);
-  height: 2px;
+  background-color: transparent;
+  height: 0;
 }
 
 /* Chat Messages */
