@@ -104,6 +104,7 @@ html {
 html,
 body {
   overflow-x: clip;
+  overscroll-behavior-y: none;
   background-color: var(--color-bg);
   color: var(--color-ink);
   font-family: var(--font-body);
@@ -132,15 +133,31 @@ pre,
   background-color: var(--color-bg);
 }
 
-header[data-testid="stHeader"] {
-  background-color: transparent;
+section[data-testid="stMain"] {
+  overscroll-behavior-y: none;
 }
 
-/* Capped, centered container with balanced symmetry */
+header[data-testid="stHeader"] {
+  background-color: var(--color-bg);
+  height: 2.5rem;
+}
+
+div[data-testid="stAppDeployButton"] {
+  display: none;
+}
+
+/* Remove phantom flex gap created by injected <style> wrapper */
+div[data-testid="stElementContainer"]:has(style) {
+  display: none;
+}
+
+/* Capped, centered container with balanced symmetry (Streamlit 1.40+ & legacy) */
+.stMainBlockContainer,
+div[data-testid="stAppViewBlockContainer"],
 .main .block-container {
   max-width: var(--container-max);
   margin-inline: auto;
-  padding-top: var(--space-6);
+  padding-top: calc(var(--space-8) + var(--space-3));
   padding-bottom: var(--space-8);
   padding-inline: var(--space-6);
 }
@@ -165,8 +182,9 @@ section[data-testid="stSidebar"] {
   border-right: 1px solid var(--color-border);
 }
 
-section[data-testid="stSidebar"] .block-container {
-  padding-top: var(--space-5);
+section[data-testid="stSidebar"] .block-container,
+section[data-testid="stSidebar"] div[data-testid="stSidebarUserContent"] {
+  padding-top: var(--space-4);
   padding-inline: var(--space-4);
 }
 
