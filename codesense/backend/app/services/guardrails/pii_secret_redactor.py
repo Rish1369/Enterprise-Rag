@@ -71,7 +71,7 @@ _SECRET_RULES: List[Tuple[str, str, re.Pattern]] = [
     (
         "google_api_key",
         "[REDACTED:GOOGLE_API_KEY]",
-        re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b"),
+        re.compile(r"\b(?:AIza[0-9A-Za-z_-]{30,}|AQ\.[A-Za-z0-9_-]{30,})\b"),
     ),
     (
         "groq_api_key",

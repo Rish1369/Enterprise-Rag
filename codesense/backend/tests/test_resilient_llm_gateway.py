@@ -116,12 +116,12 @@ def test_resilient_gateway_retries_backoff_failover_and_cost_accounting():
 
 
 def test_anthropic_api_key_validation_accepts_real_prefix_and_rejects_placeholder():
-    real_settings = Settings(anthropic_key="", anthropic_api_key="sk-ant-api03-realkeyvalue1234567890")
+    real_settings = Settings(gemini_api_key="", groq_api_key="", openai_api_key="", anthropic_api_key="sk-ant-api03-realkeyvalue1234567890")
     gw_real = ResilientLLMGateway(settings=real_settings)
     assert gw_real.is_provider_configured("anthropic") is True
     assert gw_real.get_active_provider() == "anthropic"
 
-    placeholder_settings = Settings(anthropic_api_key="sk-ant-your-key")
+    placeholder_settings = Settings(gemini_api_key="", groq_api_key="", openai_api_key="", anthropic_api_key="sk-ant-your-key")
     gw_placeholder = ResilientLLMGateway(settings=placeholder_settings)
     assert gw_placeholder.is_provider_configured("anthropic") is False
     assert gw_placeholder.get_active_provider() == "local_synthesizer"
@@ -178,7 +178,18 @@ def test_gemini_provider_key_validation_rest_call_and_usage_accounting(monkeypat
     assert usage.completion_tokens == 80
     assert usage.estimated_cost_usd == estimate_cost_usd("gemini-2.5-flash", 320, 80)
 
-    # PIISecretRedactor also scrubs leaked Google/Gemini keys
+    # PIISecretRedactor also scrubs leaked Google/Gemini keys (both AIza and AQ. Vertex Express)
     redacted = PIISecretRedactor().redact(f"GEMINI_API_KEY={fake_key}")
     assert fake_key not in redacted.redacted_text
     assert "[REDACTED:GOOGLE_API_KEY]" in redacted.redacted_text
+
+    # Vertex AI Express keys (AQ.*) route automatically to aiplatform.googleapis.com
+    vertex_key = "AQ." + "Ab8RN6TestVertexExpressKeyValue1234567890abcd"
+    gw_vtx = ResilientLLMGateway(settings=Settings(gemini_api_key=vertex_key, gemini_model="gemini-3-flash-preview"))
+    captured.clear()
+    text_vtx, usage_vtx = gw_vtx.complete_with_usage("Be accurate.", "Ping")
+    assert "Gemini grounded answer" in text_vtx
+    assert "aiplatform.googleapis.com/v1/publishers/google/models/gemini-3-flash-preview:generateContent" in captured["url"]
+    assert captured["headers"]["x-goog-api-key"] == vertex_key
+    assert usage_vtx.model == "gemini-3-flash-preview"
+    assert "[REDACTED:GOOGLE_API_KEY]" in PIISecretRedactor().redact(f"key={vertex_key}").redacted_text

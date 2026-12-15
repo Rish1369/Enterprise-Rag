@@ -56,6 +56,12 @@ def test_settings(tmp_path: Path) -> Settings:
         allow_local_repo_paths=True,
         # Phase 3: avoid downloading FlashRank weights in unit tests
         reranker_enabled=False,
+        # Isolate offline unit tests from any developer API keys stored in local .env
+        gemini_api_key="",
+        groq_api_key="",
+        openai_api_key="",
+        anthropic_api_key="",
+        huggingfacehub_api_token="",
     )
 
 

@@ -30,6 +30,7 @@ logger = get_logger(__name__)
 
 # Approximate per-1M-token USD pricing: (prompt_per_1M, completion_per_1M)
 MODEL_PRICING_USD_PER_1M: Dict[str, Tuple[float, float]] = {
+    "gemini-3-flash-preview": (0.15, 0.60),
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.0-flash": (0.10, 0.40),
     "gemini-2.5-pro": (1.25, 10.00),
@@ -501,11 +502,15 @@ class ResilientLLMGateway(ILLMProvider):
         user_prompt: str,
         temperature: float,
     ) -> Tuple[str, Optional[int], Optional[int]]:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        # Vertex AI Express keys (`AQ.`) use aiplatform.googleapis.com; AI Studio keys (`AIza`) use generativelanguage.googleapis.com
+        if api_key.strip().startswith("AQ."):
+            url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent"
+        else:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         resp = requests.post(
             url,
             headers={
-                "x-goog-api-key": api_key,
+                "x-goog-api-key": api_key.strip(),
                 "Content-Type": "application/json",
             },
             json={
@@ -522,7 +527,11 @@ class ResilientLLMGateway(ILLMProvider):
         data = resp.json()
         candidates = data.get("candidates") or []
         parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+        text = "".join(
+            p.get("text", "")
+            for p in parts
+            if isinstance(p, dict) and not p.get("thought", False)
+        )
         usage = data.get("usageMetadata") or {}
         return text, usage.get("promptTokenCount"), usage.get("candidatesTokenCount")
 
