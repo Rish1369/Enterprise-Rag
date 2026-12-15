@@ -35,7 +35,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
-st.html(THEME_CSS)
+st.markdown(THEME_CSS, unsafe_allow_html=True)
 
 
 @st.cache_data(ttl=15, show_spinner=False)
