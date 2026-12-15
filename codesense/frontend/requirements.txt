@@ -1,0 +1,6 @@
+# CodeSense Enterprise v3.0 - Streamlit console (can run separately from the backend)
+streamlit>=1.50.0
+httpx>=0.27.0
+plotly>=5.22.0
+networkx>=3.2
+pandas>=2.0.0

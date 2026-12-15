@@ -26,8 +26,10 @@ pypdf>=4.2.0
 # Legacy v2.0 entrypoint only (main.py / retrieval/): v3.0 uses app/plugins/keyword_search/bm25_store.py
 rank-bm25>=0.2.2
 
-# Frontend
-streamlit>=1.36.0
+# Frontend (Streamlit console; see codesense/frontend/requirements.txt)
+streamlit>=1.50.0
+plotly>=5.22.0
+pandas>=2.0.0
 
 # Testing
 pytest>=8.2.0

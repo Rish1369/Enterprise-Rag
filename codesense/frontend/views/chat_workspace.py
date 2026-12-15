@@ -1,0 +1,311 @@
+"""Agentic RAG chat: live SSE streaming, agentic trace, telemetry badges, citations, STM/LTM."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+import streamlit as st
+
+from api_client import APIError, StreamResult
+from styles import badge, badges, esc, fmt_float, fmt_pct, telemetry_badges, trace_row
+from views.common import get_client, load_sources, require_source, safe_call, show_error
+
+STRATEGIES = {
+    "Auto (Agentic)": None,
+    "hybrid": "hybrid",
+    "vector_only": "vector_only",
+    "graph_first": "graph_first",
+    "hybrid_plus_graph": "hybrid_plus_graph",
+}
+NEW_SESSION = "➕ New conversation"
+
+_CODE_LANGS = {
+    "python", "javascript", "typescript", "java", "go", "rust", "c", "cpp", "csharp", "ruby", "php",
+    "kotlin", "swift", "scala", "bash", "shell", "sql", "yaml", "json", "toml", "markdown", "html", "css",
+}
+
+
+# ---------------------------------------------------------------------- trace rendering
+def trace_html(event: str, data: Dict[str, Any]) -> str:
+    """One trace row for an SSE stage event (also used to replay stored traces)."""
+    if not data:
+        return ""
+    if event == "intent":
+        sig = data.get("signals") or {}
+        ents = sig.get("entities") if isinstance(sig, dict) else None
+        ent_html = f" · entities: {esc(', '.join(map(str, ents[:6])))}" if ents else ""
+        return trace_row(
+            "Intent",
+            f"<b>{esc(data.get('intent'))}</b> · confidence {fmt_float(data.get('confidence'))}{ent_html}",
+        )
+    if event == "plan":
+        parts = [
+            f"strategy <b>{esc(data.get('strategy'))}</b>",
+            f"top_k {esc(data.get('top_k'))}",
+            f"α {fmt_float(data.get('alpha'))}",
+            f"hops {esc(data.get('graph_hops'))}",
+            f"reranker {'on' if data.get('use_reranker') else 'off'}",
+        ]
+        body = " · ".join(parts)
+        if data.get("was_rewritten"):
+            body += f"<br/>↳ rewritten: <i>{esc(data.get('rewritten_query'))}</i>"
+        if data.get("expansions"):
+            body += f"<br/>↳ expansions: {esc(', '.join(map(str, data['expansions'][:6])))}"
+        if data.get("sub_queries"):
+            body += f"<br/>↳ sub-queries: {esc(' | '.join(map(str, data['sub_queries'][:4])))}"
+        if data.get("entities"):
+            body += f"<br/>↳ graph entities: {esc(', '.join(map(str, data['entities'][:6])))}"
+        return trace_row("Plan", body)
+    if event == "retrieval":
+        if data.get("skipped_due_to_cache"):
+            return trace_row("Retrieval", "skipped — answered from semantic cache")
+        if data.get("skipped_due_to_guardrail"):
+            return trace_row("Retrieval", "skipped — input guardrail blocked the request")
+        return trace_row(
+            "Retrieval",
+            f"vector <b>{esc(data.get('vector_count', 0))}</b> · graph <b>{esc(data.get('graph_count', 0))}</b>"
+            f" · fused <b>{esc(data.get('fused_count', 0))}</b>",
+        )
+    if event == "cache":
+        if data.get("hit"):
+            sim = data.get("similarity")
+            return trace_row(
+                "Cache",
+                f"<b>HIT</b> · similarity {fmt_float(sim, 3)} · hits {esc(data.get('hit_count', 0))}",
+            )
+        return trace_row("Cache", "miss — live retrieval + synthesis")
+    if event == "guardrail":
+        inp = data.get("input") or {}
+        if data.get("blocked") or inp.get("blocked"):
+            rules = ", ".join(map(str, inp.get("matched_rules") or [])) or "injection heuristics"
+            return trace_row(
+                "Guardrail",
+                f"<b style='color:#fca5a5'>BLOCKED</b> · risk {fmt_float(inp.get('risk_score'))} · rules: {esc(rules)}",
+            )
+        return trace_row("Guardrail", f"input passed · risk {fmt_float(inp.get('risk_score'))}")
+    if event == "citations_meta":
+        red = int(data.get("redaction_count") or 0)
+        red_html = f" · <b style='color:#fcd34d'>{red} redaction(s)</b>" if red else ""
+        return trace_row(
+            "Verify",
+            f"grounding {fmt_float(data.get('grounding_score'))} · citation accuracy "
+            f"{fmt_pct(data.get('citation_accuracy'), 0)} · verified {esc(data.get('verified_citations', 0))}"
+            f" / unverified {esc(data.get('unverified_citations', 0))}{red_html}",
+        )
+    return ""
+
+
+_TRACE_ORDER = ("intent", "plan", "retrieval", "cache", "guardrail", "citations_meta")
+
+
+def render_trace(trace: Dict[str, Any]) -> None:
+    rows = [trace_html(k, trace.get(k) or {}) for k in _TRACE_ORDER]
+    rows = [r for r in rows if r]
+    if rows:
+        with st.expander("⚡ Agentic trace · Intent → Plan → Retrieval → Cache → Guardrail", expanded=False):
+            st.markdown("".join(rows), unsafe_allow_html=True)
+
+
+def render_citations(citations: List[Dict[str, Any]]) -> None:
+    if not citations:
+        return
+    with st.expander(f"📑 Citations ({len(citations)})", expanded=False):
+        for c in citations:
+            lang = str(c.get("language") or "text").lower()
+            head = (
+                f"<span class='cite-ref'>{esc(c.get('ref') or c.get('file_path'))}</span> "
+                + badge(c.get("scope", "module"), "slate")
+                + badge(f"score {fmt_float(c.get('score'), 3)}", "violet")
+            )
+            if c.get("graph_path"):
+                head += f"<div class='card-muted'>graph path: {esc(c['graph_path'])}</div>"
+            st.markdown(head, unsafe_allow_html=True)
+            if c.get("preview"):
+                st.code(c["preview"], language=lang if lang in _CODE_LANGS else None, line_numbers=False)
+
+
+def render_assistant(msg: Dict[str, Any]) -> None:
+    trace = msg.get("trace") or {}
+    if trace:
+        render_trace(trace)
+    st.markdown(msg.get("content") or "_(empty response)_")
+    tele = msg.get("telemetry") or {}
+    if tele:
+        st.markdown(telemetry_badges(tele), unsafe_allow_html=True)
+    render_citations(msg.get("citations") or [])
+
+
+def history_to_messages(detail: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Convert `GET /sessions/{id}` payload to the chat display format."""
+    out = []
+    for m in detail.get("messages", []):
+        role = m.get("role", "assistant")
+        if role not in ("user", "assistant"):
+            continue
+        out.append(
+            {
+                "role": role,
+                "content": m.get("content", ""),
+                "citations": m.get("citations") or [],
+                "telemetry": (m.get("metadata") or {}) if role == "assistant" else {},
+            }
+        )
+    return out
+
+
+# ---------------------------------------------------------------------- sessions & memory
+def _messages() -> List[Dict[str, Any]]:
+    return st.session_state.setdefault("chat_messages", [])
+
+
+def _switch_session(session_id: Optional[str]) -> None:
+    st.session_state["chat_session_id"] = session_id
+    if session_id is None:
+        st.session_state["chat_messages"] = []
+        return
+    detail = safe_call(get_client().get_session, session_id, context="Load session")
+    st.session_state["chat_messages"] = history_to_messages(detail or {})
+
+
+def _session_bar(source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    client = get_client()
+    sessions = (safe_call(client.list_sessions, quiet=True) or {}).get("sessions", [])
+    current = st.session_state.get("chat_session_id")
+    labels = [NEW_SESSION] + [
+        f"{s['title'][:48]} · {s.get('turn_count', 0)} turns · {s['id'][-6:]}" for s in sessions
+    ]
+    ids = [None] + [s["id"] for s in sessions]
+    idx = ids.index(current) if current in ids else 0
+
+    c1, c2 = st.columns([5, 1])
+    picked = c1.selectbox("Conversation (short-term memory)", labels, index=idx, key=f"sess_pick_{current}")
+    picked_id = ids[labels.index(picked)]
+    if picked_id != current:
+        _switch_session(picked_id)
+        st.rerun()
+    c2.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
+    if current and c2.button("🗑️", help="Delete this conversation", width="stretch"):
+        if safe_call(client.delete_session, current, context="Delete session") is not None:
+            _switch_session(None)
+            st.rerun()
+
+    session = next((s for s in sessions if s["id"] == current), None)
+    if session and session.get("rolling_summary"):
+        st.markdown(
+            badges([badge("STM compacted · rolling summary active", "amber", "🧠")]),
+            unsafe_allow_html=True,
+        )
+        with st.expander("Rolling summary"):
+            st.write(session["rolling_summary"])
+    if session and session.get("source_id") and session["source_id"] != source["id"]:
+        st.caption("ℹ️ This conversation was started on a different source.")
+    return session
+
+
+def _ltm_panel() -> None:
+    with st.expander("🧠 Long-term memory (learned preferences)"):
+        client = get_client()
+        mems = (safe_call(client.list_memories, quiet=True) or {}).get("memories", [])
+        if not mems:
+            st.caption("No long-term memories yet. Preferences like 'I prefer TypeScript examples' are learned automatically.")
+            return
+        for m in mems:
+            c1, c2 = st.columns([6, 1])
+            c1.markdown(
+                f"**{esc(m['memory_key'])}** — {esc(m['memory_value'])}  "
+                + badge(m.get("category", "general"), "cyan")
+                + badge(f"conf {fmt_float(m.get('confidence'))}", "slate"),
+                unsafe_allow_html=True,
+            )
+            if c2.button("✕", key=f"ltm_del_{m['id']}", help="Forget this memory"):
+                safe_call(client.delete_memory, m["id"], context="Delete memory")
+                st.rerun()
+        if st.button("Clear all memories", key="ltm_clear"):
+            safe_call(client.clear_memories, context="Clear memories")
+            st.rerun()
+
+
+# ---------------------------------------------------------------------- streaming turn
+def _stream_turn(source_id: str, question: str, top_k: int, strategy: Optional[str]) -> None:
+    client = get_client()
+    with st.chat_message("assistant"):
+        status = st.status("Agentic pipeline running…", expanded=True)
+        answer_ph = st.empty()
+        result = StreamResult()
+        try:
+            for evt in client.stream_query(
+                source_id,
+                question,
+                session_id=st.session_state.get("chat_session_id"),
+                top_k=top_k,
+                strategy_override=strategy,
+            ):
+                result.apply(evt)
+                if evt.event == "token":
+                    answer_ph.markdown(result.answer + " ▌")
+                elif evt.event == "citations":
+                    meta = {k: v for k, v in result.citations.items() if k != "citations"}
+                    status.markdown(trace_html("citations_meta", meta), unsafe_allow_html=True)
+                elif evt.event in _TRACE_ORDER:
+                    status.markdown(trace_html(evt.event, result.__dict__[evt.event]), unsafe_allow_html=True)
+                    status.update(label=f"Agentic pipeline · {evt.event}…")
+        except APIError as err:
+            status.update(label="Request failed", state="error", expanded=False)
+            show_error(err, "Query")
+            return
+
+        blocked = bool(result.done.get("blocked") or result.guardrail.get("blocked"))
+        status.update(
+            label="Blocked by input guardrail" if blocked else "Agentic trace",
+            state="error" if blocked else "complete",
+            expanded=False,
+        )
+        answer_ph.markdown(result.answer or "_(empty response)_")
+        msg = result.as_message()
+        st.markdown(telemetry_badges(msg["telemetry"]), unsafe_allow_html=True)
+        render_citations(msg["citations"])
+
+    _messages().append(msg)
+    new_sid = result.done.get("session_id")
+    if new_sid and new_sid != st.session_state.get("chat_session_id"):
+        st.session_state["chat_session_id"] = new_sid
+        st.rerun()  # refresh session selector with the auto-created session
+
+
+# ---------------------------------------------------------------------- entry
+def render() -> None:
+    sources = load_sources()
+    st.markdown("### 💬 Agentic RAG Chat")
+    source = require_source(sources)
+    if source is None:
+        return
+
+    left, right = st.columns([3, 1.25], gap="large")
+    with right:
+        st.markdown("##### ⚙️ Retrieval controls")
+        top_k = st.slider("Top-K context chunks", 1, 15, 6, key="chat_top_k")
+        strategy_label = st.selectbox("Strategy override", list(STRATEGIES), key="chat_strategy")
+        st.caption("Auto lets the intent classifier + planner pick the strategy per question.")
+        _ltm_panel()
+
+    with left:
+        st.markdown(
+            badges([badge(f"Source · {source['name']}", "indigo", "📚"), badge(source.get("source_type", ""), "cyan")]),
+            unsafe_allow_html=True,
+        )
+        _session_bar(source)
+
+        for msg in _messages():
+            with st.chat_message(msg["role"]):
+                if msg["role"] == "user":
+                    st.markdown(msg["content"])
+                else:
+                    render_assistant(msg)
+
+    question = st.chat_input(f"Ask about {source['name']} — e.g. 'What calls format_name?'")
+    if question:
+        with left:
+            _messages().append({"role": "user", "content": question})
+            with st.chat_message("user"):
+                st.markdown(question)
+            _stream_turn(source["id"], question, top_k, STRATEGIES[strategy_label])
