@@ -1,0 +1,28 @@
+# Git & VCS
+.git/
+.gitignore
+
+# Python caches & virtual environments
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+.coverage
+
+# Local runtime state & secrets
+**/.env
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+codesense/backend/storage/
+codesense/backend/cloned_repo/
+codesense/backend/index/
+
+# IDE & OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

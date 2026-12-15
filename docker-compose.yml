@@ -1,0 +1,112 @@
+# ==============================================================================
+# CodeSense Enterprise (v3.0) — One-Command Docker Compose Stack
+#
+# Services:
+#   - postgres : PostgreSQL 16 + pgvector extension (HNSW cosine indexes)
+#   - backend  : FastAPI v3.0 Agentic RAG API (port 8000)
+#   - frontend : Streamlit Enterprise Console (port 8501)
+#
+# Usage:
+#   cp .env.example .env      # optional: add GROQ_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY
+#   docker compose up --build
+# ==============================================================================
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: codesense-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-codesense}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codesense}
+      POSTGRES_DB: ${POSTGRES_DB:-codesense}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - codesense_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codesense} -d ${POSTGRES_DB:-codesense}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend
+    container_name: codesense-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_NAME: ${APP_NAME:-CodeSense Enterprise}
+      APP_VERSION: ${APP_VERSION:-3.0.0}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      HOST: 0.0.0.0
+      PORT: 8000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501,http://127.0.0.1:8501}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-codesense}:${POSTGRES_PASSWORD:-codesense}@postgres:5432/${POSTGRES_DB:-codesense}
+      AUTO_SQLITE_FALLBACK: "false"
+      VECTOR_BACKEND: ${VECTOR_BACKEND:-pgvector}
+      GRAPH_BACKEND: ${GRAPH_BACKEND:-networkx}
+      KEYWORD_BACKEND: ${KEYWORD_BACKEND:-bm25}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-fastembed}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-384}
+      INGESTION_EXECUTOR: ${INGESTION_EXECUTOR:-thread}
+      INGESTION_MAX_WORKERS: ${INGESTION_MAX_WORKERS:-2}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-codesense-enterprise-docker-secret-change-me-32b}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      DEMO_ADMIN_EMAIL: ${DEMO_ADMIN_EMAIL:-admin@codesense.dev}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-admin123}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-60}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      SEMANTIC_CACHE_ENABLED: ${SEMANTIC_CACHE_ENABLED:-true}
+      SEMANTIC_CACHE_THRESHOLD: ${SEMANTIC_CACHE_THRESHOLD:-0.92}
+      RERANKER_ENABLED: ${RERANKER_ENABLED:-true}
+      GUARDRAILS_ENABLED: ${GUARDRAILS_ENABLED:-true}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HUGGINGFACEHUB_API_TOKEN: ${HUGGINGFACEHUB_API_TOKEN:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      STORAGE_ROOT: /app/storage
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - codesense_storage:/app/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: frontend
+    container_name: codesense-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_URL: http://backend:8000
+    ports:
+      - "${FRONTEND_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8501/_stcore/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
+volumes:
+  codesense_pgdata:
+  codesense_storage:
