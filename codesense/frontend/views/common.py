@@ -1,4 +1,4 @@
-"""Shared session-state, client factory, RBAC helpers and error banners for all views."""
+"""Shared session-state, client factory, RBAC helpers and clean error banners for all views."""
 
 from __future__ import annotations
 
@@ -94,22 +94,22 @@ def show_error(err: APIError, context: str = "") -> None:
         sign_out("Your session expired. Please sign in again.")
         st.rerun()
     elif err.kind == "auth":
-        st.error(f"🔐 {prefix}{err.message}")
+        st.error(f"{prefix}{err.message}")
     elif err.kind == "forbidden":
         st.warning(
-            f"🔒 {prefix}Your role (**{current_role().upper()}**) cannot perform this action. {err.message}"
+            f"{prefix}Your role ({current_role().capitalize()}) cannot perform this action. {err.message}"
         )
     elif err.kind == "rate_limited":
         wait = f" Please wait {err.retry_after}s and try again." if err.retry_after else ""
-        st.warning(f"⏳ {prefix}Rate limit reached (60 requests/min).{wait}")
+        st.warning(f"{prefix}Rate limit reached (60 requests per minute).{wait}")
     elif err.kind == "conflict":
-        st.info(f"⚠️ {prefix}{err.message}")
+        st.info(f"{prefix}{err.message}")
     elif err.kind == "not_found":
-        st.info(f"🔎 {prefix}{err.message}")
+        st.info(f"{prefix}{err.message}")
     elif err.kind == "unavailable":
-        st.error(f"📡 {prefix}{err.message}")
+        st.error(f"{prefix}{err.message}")
     else:
-        st.error(f"❌ {prefix}{err.message}")
+        st.error(f"{prefix}{err.message}")
 
 
 def safe_call(fn: Callable[..., T], *args: Any, context: str = "", quiet: bool = False, **kwargs: Any) -> Optional[T]:
@@ -124,8 +124,8 @@ def safe_call(fn: Callable[..., T], *args: Any, context: str = "", quiet: bool =
 
 def role_notice(required: str = "Developer or Admin") -> None:
     st.info(
-        f"🔒 This action requires the **{required}** role. You are signed in as "
-        f"**{current_role().upper()}**, so it is read-only for you."
+        f"This section requires the {required} role. You are signed in as "
+        f"{current_role().capitalize()} (read-only)."
     )
 
 
@@ -161,5 +161,5 @@ def require_source(sources: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     sid = active_source_id()
     match = next((s for s in sources if s.get("id") == sid), None)
     if match is None:
-        st.info("👈 Ingest a source in **Sources Hub** and select it in the sidebar to continue.")
+        st.info("Add a repository or document in the Sources tab, then select it from the sidebar.")
     return match

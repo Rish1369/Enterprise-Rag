@@ -1,112 +1,26 @@
-"""Dark glassmorphic theme + small HTML helpers (badges, pills, KPI cards, trace rows).
+"""Claude-inspired warm glassmorphic theme + safe HTML component helpers.
 
-All helpers return HTML strings and escape user-provided text, so views can safely render them
-with `st.markdown(..., unsafe_allow_html=True)`.
+CSS tokens and rules live in `theme.css` (stamped & linted by Hallmark).
+All helpers return escaped HTML strings for safe rendering via `st.markdown(..., unsafe_allow_html=True)`.
 """
 
 from __future__ import annotations
 
 import html
+from pathlib import Path
 from typing import Any, Iterable, Optional
 
-THEME_CSS = """
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+_THEME_FILE = Path(__file__).resolve().parent / "theme.css"
+THEME_CSS = f"<style>\n{_THEME_FILE.read_text(encoding='utf-8')}\n</style>"
 
-html, body, [class*="css"] { font-family: 'Plus Jakarta Sans', sans-serif; }
-code, pre, .mono { font-family: 'JetBrains Mono', monospace !important; }
-
-.stApp {
-    background:
-        radial-gradient(1200px 600px at 0% 0%, rgba(99,102,241,0.10), transparent 60%),
-        radial-gradient(900px 500px at 100% 0%, rgba(6,182,212,0.08), transparent 60%),
-        radial-gradient(circle at 10% 20%, #0d1322 0%, #030712 100%);
-    color: #f3f4f6;
-}
-.block-container { padding-top: 2.2rem; }
-
-section[data-testid="stSidebar"] {
-    background-color: rgba(3, 7, 18, 0.78) !important;
-    backdrop-filter: blur(16px);
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-/* Brand */
-.brand-title {
-    font-size: 2.1rem; font-weight: 800; letter-spacing: -0.04rem; display: inline-block;
-    background: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #06b6d4 100%);
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-}
-.brand-sub { color: #94a3b8; font-size: 0.86rem; margin-top: -0.3rem; }
-
-/* Glass cards */
-.glass-card {
-    background: rgba(255, 255, 255, 0.028);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 14px; padding: 1.1rem 1.2rem; margin-bottom: 1rem;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35); backdrop-filter: blur(8px);
-    transition: border-color 0.25s ease, transform 0.25s ease;
-}
-.glass-card:hover { border-color: rgba(99, 102, 241, 0.35); transform: translateY(-1px); }
-.glass-card h4 { margin: 0 0 0.35rem 0; font-size: 1.02rem; }
-.card-muted { color: #94a3b8; font-size: 0.82rem; }
-
-/* KPI */
-.kpi-card {
-    background: linear-gradient(160deg, rgba(99,102,241,0.10), rgba(255,255,255,0.02));
-    border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 0.9rem 1rem;
-    margin-bottom: 0.8rem;
-}
-.kpi-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06rem; color: #9ca3af; }
-.kpi-value { font-size: 1.55rem; font-weight: 700; color: #ffffff; line-height: 1.25; }
-.kpi-hint { font-size: 0.75rem; color: #64748b; }
-
-/* Badges */
-.cs-badge {
-    display: inline-flex; align-items: center; gap: 0.3rem;
-    border-radius: 9999px; padding: 0.16rem 0.66rem; margin: 0 0.35rem 0.35rem 0;
-    font-size: 0.72rem; font-weight: 650; letter-spacing: 0.02rem; border: 1px solid;
-    white-space: nowrap;
-}
-.cs-indigo  { background: rgba(99,102,241,0.14); color: #a5b4fc; border-color: rgba(99,102,241,0.35); }
-.cs-emerald { background: rgba(16,185,129,0.14); color: #6ee7b7; border-color: rgba(16,185,129,0.38); }
-.cs-amber   { background: rgba(245,158,11,0.14); color: #fcd34d; border-color: rgba(245,158,11,0.38); }
-.cs-red     { background: rgba(239,68,68,0.15);  color: #fca5a5; border-color: rgba(239,68,68,0.40); }
-.cs-cyan    { background: rgba(6,182,212,0.13);  color: #67e8f9; border-color: rgba(6,182,212,0.32); }
-.cs-violet  { background: rgba(168,85,247,0.14); color: #d8b4fe; border-color: rgba(168,85,247,0.36); }
-.cs-slate   { background: rgba(148,163,184,0.10); color: #cbd5e1; border-color: rgba(148,163,184,0.26); }
-
-/* Trace */
-.trace-row {
-    font-size: 0.84rem; color: #cbd5e1; padding: 0.38rem 0.6rem; margin-bottom: 0.38rem;
-    border-left: 2px solid #6366f1; background: rgba(99,102,241,0.06); border-radius: 0 8px 8px 0;
-}
-.trace-row b { color: #e0e7ff; }
-.trace-step { color: #818cf8; font-weight: 700; margin-right: 0.4rem; text-transform: uppercase;
-    font-size: 0.7rem; letter-spacing: 0.06rem; }
-
-/* Citations */
-.cite-ref { font-family: 'JetBrains Mono', monospace; color: #d8b4fe; font-size: 0.82rem; }
-
-/* Circuit breaker cards */
-.cb-card { border-radius: 12px; padding: 0.8rem 1rem; border: 1px solid; margin-bottom: 0.7rem; }
-.cb-closed    { background: rgba(16,185,129,0.08); border-color: rgba(16,185,129,0.35); }
-.cb-half_open { background: rgba(245,158,11,0.08); border-color: rgba(245,158,11,0.38); }
-.cb-open      { background: rgba(239,68,68,0.09);  border-color: rgba(239,68,68,0.42); }
-.cb-name { font-weight: 700; font-size: 0.95rem; }
-
-/* Auth console */
-.auth-hero { text-align: center; margin: 1.2rem 0 1.4rem 0; }
-.auth-hero .brand-title { font-size: 2.8rem; }
-
-/* Streamlit tweaks */
-div[data-testid="stExpander"] details { border-radius: 12px; border-color: rgba(255,255,255,0.08); }
-.stTabs [data-baseweb="tab-list"] { gap: 0.4rem; }
-.stTabs [data-baseweb="tab"] {
-    background: rgba(255,255,255,0.03); border-radius: 10px 10px 0 0; padding: 0.4rem 0.9rem;
-}
-</style>
-"""
+# Minimal geometric monogram (22x22) — avoids emojis as brand icons
+BRAND_MARK_SVG = (
+    "<span class='brand-mark' aria-hidden='true'>"
+    "<svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' "
+    "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<path d='M8 6L3 12l5 6'/><path d='M16 6l5 6-5 6'/><path d='M14 4l-4 16'/>"
+    "</svg></span>"
+)
 
 ROLE_COLORS = {"admin": "red", "developer": "indigo", "viewer": "cyan"}
 
@@ -136,28 +50,34 @@ def badge(text: Any, color: str = "indigo", icon: str = "") -> str:
 
 
 def badges(items: Iterable[str]) -> str:
-    return "<div>" + "".join(items) + "</div>"
+    return "<div class='cs-badge-row'>" + "".join(items) + "</div>"
 
 
 def role_badge(role: Optional[str]) -> str:
-    role = (role or "viewer").lower()
-    return badge(role.upper(), ROLE_COLORS.get(role, "slate"))
+    role_key = (role or "viewer").lower()
+    return badge(role_key.capitalize(), ROLE_COLORS.get(role_key, "slate"))
 
 
 def job_status_badge(status: Optional[str]) -> str:
-    status = (status or "QUEUED").upper()
-    return badge(status, JOB_STATUS_COLORS.get(status, "slate"))
+    status_key = (status or "QUEUED").upper()
+    label = status_key.replace("_", " ").capitalize()
+    return badge(label, JOB_STATUS_COLORS.get(status_key, "slate"))
 
 
 def source_status_badge(status: Optional[str]) -> str:
-    status = (status or "pending").lower()
-    return badge(status.upper(), SOURCE_STATUS_COLORS.get(status, "slate"))
+    status_key = (status or "pending").lower()
+    return badge(status_key.capitalize(), SOURCE_STATUS_COLORS.get(status_key, "slate"))
 
 
 def health_badge(status: Optional[str]) -> str:
-    status = (status or "offline").lower()
-    color = {"healthy": "emerald", "degraded": "amber"}.get(status, "red")
-    return badge(f"● {status.upper()}", color)
+    status_key = (status or "offline").lower()
+    color = {"healthy": "emerald", "degraded": "amber"}.get(status_key, "red")
+    return badge(f"Status: {status_key.capitalize()}", color)
+
+
+def section_header(title: str, subtitle: str = "") -> str:
+    sub_html = f"<p class='section-desc'>{esc(subtitle)}</p>" if subtitle else ""
+    return f"<div class='section-header'><h2 class='section-heading'>{esc(title)}</h2>{sub_html}</div>"
 
 
 def kpi_card(label: str, value: Any, hint: str = "") -> str:
@@ -176,17 +96,19 @@ def trace_row(step: str, body_html: str) -> str:
 def circuit_card(provider: str, snap: dict) -> str:
     state = str(snap.get("state", "CLOSED")).upper()
     css = state.lower()
+    state_label = state.replace("_", " ").capitalize()
     fails = snap.get("failure_count", 0)
     threshold = snap.get("failure_threshold", "?")
     trips = snap.get("total_trips", 0)
     cooldown = snap.get("cooldown_remaining_seconds", 0)
     last_err = snap.get("last_error")
-    extra = f"<div class='card-muted'>Cooldown: {esc(cooldown)}s</div>" if state == "OPEN" else ""
+    extra = f"<div class='card-muted'>Cooldown remaining: {esc(cooldown)}s</div>" if state == "OPEN" else ""
     err = f"<div class='card-muted'>Last error: {esc(str(last_err)[:120])}</div>" if last_err else ""
     return (
-        f"<div class='cb-card cb-{css}'><div class='cb-name'>{esc(provider)}</div>"
-        f"{badge(state, CIRCUIT_COLORS.get(state, 'slate'))}"
-        f"<div class='card-muted'>Failures: {esc(fails)}/{esc(threshold)} · Trips: {esc(trips)}</div>"
+        f"<div class='cb-card cb-{css}'>"
+        f"<div class='cb-head'><span class='cb-name'>{esc(provider)}</span>"
+        f"{badge(state_label, CIRCUIT_COLORS.get(state, 'slate'))}</div>"
+        f"<div class='card-muted'>Failures: {esc(fails)}/{esc(threshold)} &nbsp; Trips: {esc(trips)}</div>"
         f"{extra}{err}</div>"
     )
 
@@ -234,15 +156,15 @@ def telemetry_badges(t: dict) -> str:
         return ""
     out = []
     if t.get("blocked"):
-        out.append(badge("BLOCKED · prompt injection", "red", "⛔"))
-    out.append(badge("CACHE HIT", "emerald", "⚡") if t.get("cache_hit") else badge("LIVE", "indigo", "●"))
+        out.append(badge("BLOCKED — prompt injection", "red"))
+    out.append(badge("CACHE HIT", "emerald") if t.get("cache_hit") else badge("Live response", "indigo"))
     if t.get("grounding_score") is not None:
         g = float(t["grounding_score"])
         out.append(badge(f"Grounding {g:.2f}", "emerald" if g >= 0.7 else "amber" if g >= 0.4 else "red"))
     if t.get("citation_accuracy") is not None:
-        out.append(badge(f"Citation Acc {fmt_pct(t['citation_accuracy'], 0)}", "violet"))
+        out.append(badge(f"Citation accuracy {fmt_pct(t['citation_accuracy'], 0)}", "violet"))
     if int(t.get("redaction_count") or 0) > 0:
-        out.append(badge(f"REDACTED ({int(t['redaction_count'])})", "amber", "🛡"))
+        out.append(badge(f"REDACTED ({int(t['redaction_count'])})", "amber"))
     if t.get("latency_ms") is not None:
         out.append(badge(f"Latency {fmt_ms(t['latency_ms'])}", "slate"))
     if t.get("provider"):
